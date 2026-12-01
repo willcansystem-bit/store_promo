@@ -1,4 +1,4 @@
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/supabase";
 import type { Database } from "@/integrations/supabase/types";
 
 export type Channel = Database["public"]["Tables"]["channels"]["Row"];

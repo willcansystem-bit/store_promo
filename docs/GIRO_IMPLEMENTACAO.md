@@ -1,11 +1,11 @@
 # Giro+ — implementação pelo Codex
 
-As mudanças são mantidas neste repositório e não dependem do editor Lovable.
+O Giro+ usa um projeto Supabase independente e roda em Node.js com Nitro.
 Não houve publicação nem alteração do banco remoto durante a implementação local.
 
 ## Desenvolvimento e validação
 
-Requer Node.js 22 e Bun para reproduzir as dependências do `bun.lock`.
+Use Node.js 22 e Bun para reproduzir a instalação definida no `bun.lock`. Os comandos para Windows estão no [README](../README.md). As verificações recentes e as pendências ficam no [checklist](CHECKLIST.md).
 
 ```sh
 bun install --frozen-lockfile
@@ -23,6 +23,8 @@ executar a migração original e a nova migração, inclusive RLS com papéis di
 Não validam o serviço real de autenticação, entrega de e-mail ou upload HTTP.
 
 ## Ativar no banco existente
+
+Para preparar um projeto Supabase novo, use `bun run db:migrate --bootstrap` com as credenciais administrativas do novo projeto e siga o [README](../README.md). O comando incremental abaixo pressupõe que a base do Giro+ já existe.
 
 A base esperada é a migração existente `drizzle/migrations/0000_migration.sql`.
 As migrações `202611060001_giro_community.sql` e
@@ -112,17 +114,9 @@ O endereço local e o domínio publicado, incluindo `/entrar`, precisam estar na
 lista de redirecionamentos permitidos do Auth. Referência:
 [redirecionamentos OAuth](https://supabase.com/docs/guides/auth/redirect-urls).
 
-Na verificação de 06/11/2026, a configuração pública do backend retornou Google
-habilitado e e-mail habilitado. Porém, a tentativa real de iniciar o OAuth direto
-retornou HTTP 400: `Unsupported provider: missing OAuth secret`. É necessário
-configurar as credenciais OAuth do Google no provedor do backend para concluir
-esse fluxo. Não basta o indicador público de Google habilitado. A interface já
-removeu a entrada por e-mail, mas
-a exclusividade no serviço Auth exige desligar os demais provedores no servidor,
-sem desabilitar globalmente a criação de usuários OAuth. Essa configuração requer
-credencial administrativa de Auth; a chave pública do app não tem essa permissão.
-Não houve mudança remota de provedores nesta implementação.
-Referência: [configuração administrativa do Auth](https://supabase.com/docs/reference/api/v1-update-auth-service-config).
+O build independente lê a URL e a chave pública do Supabase configuradas no
+`.env.local`. A autorização usa OAuth direto com PKCE. Configure o provedor no
+Supabase e o cliente OAuth na conta do Google Cloud pela sequência do [README](../README.md).
 
 ## Regra de visitante: cinco prévias
 
@@ -144,8 +138,7 @@ notícias globais e às colunas da prévia; bloqueia também comentários e a fu
 perfil para visitantes. Filtros por canal, offset e acesso por ID não liberam um
 novo conjunto de cinco. Usuários autenticados continuam com o feed completo.
 
-A proteção do banco remoto só entra em vigor após `bun run db:migrate` com
-`DATABASE_URL` disponível no ambiente. A limitação de interface já funciona na
+A proteção do banco remoto entra em vigor após aplicar a migração no projeto Supabase conectado. A limitação de interface já funciona na
 prévia local; ela não substitui a aplicação das políticas no ambiente conectado.
 Os testes de banco executam a migração inicial, verificam seu comportamento e
 depois aplicam a regra de visitante para comprovar as restrições finais.

@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/supabase";
 import { rememberIntent, useAuth, useMyState } from "./useAuth";
 
 type MyState = NonNullable<ReturnType<typeof useMyState>["data"]>;

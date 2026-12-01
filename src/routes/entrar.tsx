@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
+import { supabase } from "@/lib/supabase";
 import { consumeIntent, useAuth } from "@/hooks/useAuth";
 import { PageHeader } from "@/components/giro/AppShell";
 import { Button } from "@/components/ui/button";

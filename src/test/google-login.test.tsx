@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
   getUser: vi.fn(),
   upsert: vi.fn(),
 }));
-vi.mock("@/integrations/supabase/client", () => ({
+vi.mock("@/lib/supabase", () => ({
   supabase: {
     auth: { signInWithOAuth: state.oauth, getUser: state.getUser },
     from: () => ({ upsert: state.upsert }),
