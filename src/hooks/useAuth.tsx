@@ -90,21 +90,3 @@ export function useMyState() {
     },
   });
 }
-
-/** Store an intended action so it can resume after sign-in. */
-export function rememberIntent(path: string) {
-  try {
-    sessionStorage.setItem("giro:next", path);
-  } catch {
-    /* ignore */
-  }
-}
-export function consumeIntent(): string | null {
-  try {
-    const v = sessionStorage.getItem("giro:next");
-    sessionStorage.removeItem("giro:next");
-    return v && v.startsWith("/") && !v.startsWith("//") ? v : null;
-  } catch {
-    return null;
-  }
-}

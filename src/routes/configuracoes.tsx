@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/lib/supabase";
 import { PageHeader } from "@/components/giro/AppShell";
 import { Button } from "@/components/ui/button";
+import { NotificationSettings } from "@/components/giro/NotificationAlerts";
 
 export const Route = createFileRoute("/configuracoes")({ component: Settings });
 function Settings() {
@@ -39,6 +40,7 @@ function Settings() {
         <Link to="/perfil" className="block text-primary">
           Editar perfil e foto
         </Link>
+        {user && <NotificationSettings />}
         {user && (
           <Button
             variant="outline"

@@ -400,6 +400,525 @@ test("Giro+ — migração e isolamento no PostgreSQL", async (context) => {
         assert.equal(await scalar("select count(*)::int as value from public.posts"), 5);
       },
     );
+    await context.test(
+      "publicação exige administrador e tags; o feed ranqueia e pagina pelas preferências privadas",
+      async () => {
+        await database.exec("reset role");
+        const migration = await readFile(
+          new URL("../supabase/migrations/202612010001_giro_topic_feed.sql", import.meta.url),
+          "utf8",
+        );
+        await database.exec(migration);
+        await database.exec(migration);
+        await database.query("update public.channels set status='active' where id=$1", [health]);
+        const ids = [
+          "60000000-0000-4000-8000-000000000001",
+          "60000000-0000-4000-8000-000000000002",
+          "60000000-0000-4000-8000-000000000003",
+        ];
+        const publish = (id, channel, tags) =>
+          scalar(
+            "select public.giro_publish_post($1,$2,'Notícia nova','Uma prévia','Texto completo',$3) as value",
+            [id, channel, tags],
+          );
+        const timeline = () => scalar("select public.giro_personal_feed(30) as value");
+        await identity(first);
+        await assert.rejects(publish(ids[0], politics, ["assunto novo"]), /Apenas administradores/);
+        await identity(editor);
+        await assert.rejects(publish(ids[0], politics, ["assunto novo"]), /Apenas administradores/);
+        await identity(admin);
+        await assert.rejects(publish(ids[0], politics, [" ", "#"]), /tags válidas/);
+        const slug = await publish(ids[0], politics, [
+          "# Prevenção especial",
+          "Prevencao especial",
+          "Tema extra",
+        ]);
+        assert.equal(slug, await publish(ids[0], politics, ["tag diferente"]));
+        await publish(ids[1], politics, ["Prevencao especial"]);
+        await publish(ids[2], health, ["Tema diferente"]);
+        await database.exec("reset role");
+        await assert.rejects(
+          database.query(
+            "insert into public.posts(slug,channel_id,title,summary) values('sem-tags',$1,'Título','Resumo')",
+            [health],
+          ),
+          /tags válidas/,
+        );
+        await database.query("update public.posts set likes_count = 1 where slug='tie-1'");
+        await database.query(
+          "update public.posts set published_at = now() - interval '2 days' where id=$1",
+          [ids[0]],
+        );
+        await identity(first);
+        await scalar("select public.giro_save_profile($1::jsonb) as value", [
+          { username: "leitor_um", interests: ["  PREVENÇÃO   ESPECIAL ", "Tema extra"] },
+        ]);
+        const tags = await scalar("select public.giro_topic_tags() as value");
+        assert.equal(tags.filter((tag) => /^preven[cç][aã]o especial$/i.test(tag)).length, 1);
+        const ranked = await timeline();
+        assert.deepEqual(
+          ranked.slice(0, 2).map(({ id, match_count }) => [id, match_count]),
+          [
+            [ids[0], 2],
+            [ids[1], 1],
+          ],
+        );
+        assert.equal(ranked[0].is_demo, false);
+        assert.ok(ranked.some(({ id, match_count }) => id === ids[2] && match_count === 0));
+        assert.ok(!ranked.some(({ slug }) => slug === "draft-guest"));
+        const firstPage = await scalar("select public.giro_personal_feed(1) as value");
+        const [tail] = firstPage;
+        const nextPage = await scalar("select public.giro_personal_feed(30,$1,$2,$3) as value", [
+          tail.match_count,
+          tail.published_at,
+          tail.id,
+        ]);
+        assert.deepEqual(
+          nextPage.map(({ id }) => id),
+          ranked.slice(1).map(({ id }) => id),
+        );
+        await identity(second);
+        assert.ok(!(await timeline()).some(({ id }) => id === ids[0] || id === ids[1]));
+        await identity(null, "anon");
+        await assert.rejects(timeline(), /permission denied/);
+        await assert.rejects(database.exec("select public.giro_topic_tags()"), /permission denied/);
+      },
+    );
+    await context.test(
+      "ocorrências mantêm mídia privada até revisão e isolam responsáveis por canal",
+      async () => {
+        await database.exec("reset role");
+        const migration = await readFile(
+          new URL("../supabase/migrations/202612010002_giro_occurrences.sql", import.meta.url),
+          "utf8",
+        );
+        await database.exec(migration);
+        await database.exec(migration);
+        const readMigration = await readFile(
+          new URL("../supabase/migrations/202612020001_giro_occurrence_reads.sql", import.meta.url),
+          "utf8",
+        );
+        await database.exec(readMigration);
+        await database.exec(readMigration);
+        const noteMigration = await readFile(
+          new URL("../supabase/migrations/202612020002_giro_occurrence_notes.sql", import.meta.url),
+          "utf8",
+        );
+        await database.exec(noteMigration);
+        await database.exec(noteMigration);
+        await database.query(
+          "update public.profiles set display_name = 'Autor da ocorrência' where id = $1",
+          [second],
+        );
+        const [report, refused] = [
+          "70000000-0000-4000-8000-000000000001",
+          "70000000-0000-4000-8000-000000000002",
+        ];
+        const start = (id, mime = "video/mp4", channel = health) =>
+          scalar(
+            "select public.giro_start_occurrence($1,$2,'Título enviado','Relato enviado',$3) as value",
+            [id, channel, mime],
+          );
+        const finish = (id) => scalar("select public.giro_finish_occurrence($1) as value", [id]);
+        const addMedia = (path) =>
+          database.query(
+            "insert into storage.objects(bucket_id,name) values('giro-occurrences',$1)",
+            [path],
+          );
+        const mediaVisible = (path) =>
+          scalar(
+            "select count(*)::int as value from storage.objects where bucket_id='giro-occurrences' and name=$1",
+            [path],
+          );
+        const queue = () => scalar("select public.giro_occurrence_queue() as value");
+        const own = () => scalar("select public.giro_my_occurrences() as value");
+        const reviewList = (reviewed = false) =>
+          scalar("select public.giro_occurrence_review_list(0,$1) as value", [reviewed]);
+        const sendNote = (id, body) =>
+          scalar("select public.giro_send_occurrence_note($1,$2) as value", [id, body]);
+        const summary = () => scalar("select public.giro_occurrence_summary() as value");
+        const markRead = (id) =>
+          scalar("select public.giro_mark_occurrence_read($1) as value", [id]);
+        const publish = (id, channel, tags) =>
+          scalar(
+            "select public.giro_review_occurrence($1,true,$2,'Correção','Resumo revisto','Matéria revisada',$3,false) as value",
+            [id, channel, tags],
+          );
+
+        await identity(null, "anon");
+        await assert.rejects(start(report), /permission denied/);
+        await assert.rejects(markRead(report), /permission denied/);
+        await assert.rejects(own(), /permission denied/);
+        await identity(second);
+        await assert.rejects(start(report, "text/html"), /foto ou um vídeo/);
+        await assert.rejects(addMedia("sem-reserva.mp4"), /row-level security/);
+        const media = await start(report);
+        assert.equal(media, report + ".mp4");
+        await assert.rejects(finish(report), /antes de concluir/);
+        await addMedia(media);
+        assert.equal(await finish(report), true);
+        assert.equal(await finish(report), true);
+        assert.deepEqual(await queue(), []);
+        assert.equal((await summary()).unread, 0);
+        assert.deepEqual(await reviewList(), []);
+        assert.equal((await own())[0].id, report);
+        await assert.rejects(sendNote(report, "Minha própria resposta"), /indisponível/);
+        await assert.rejects(markRead(report), /indisponível/);
+        assert.equal(await start(report), media);
+        const refusedMedia = await start(refused, "image/png", politics);
+        await addMedia(refusedMedia);
+        await finish(refused);
+        await assert.rejects(publish(report, health, ["trânsito"]), /indisponível/);
+        await assert.rejects(
+          scalar("select public.giro_set_occurrence_reviewer($1,'leitor_um') as value", [health]),
+          /Acesso negado/,
+        );
+
+        await identity(null, "anon");
+        assert.equal(await mediaVisible(media), 0);
+        await identity(first);
+        assert.equal(await mediaVisible(media), 0);
+        await identity(admin);
+        assert.equal((await queue()).length, 2);
+        assert.equal((await summary()).unread, 2);
+        await markRead(report);
+        await markRead(report);
+        assert.equal((await summary()).unread, 1);
+        assert.equal((await summary()).pending, 2);
+        assert.equal((await queue()).find(({ id }) => id === report).unread, false);
+        await scalar("select public.giro_set_occurrence_reviewer($1,'leitor_um') as value", [
+          health,
+        ]);
+
+        await identity(first);
+        assert.deepEqual(
+          (await queue()).map((item) => item.id),
+          [report],
+        );
+        assert.equal((await summary()).pending, 1);
+        assert.equal((await summary()).unread, 1);
+        assert.equal((await queue())[0].unread, true);
+        assert.equal((await reviewList())[0].sender_name, "Autor da ocorrência");
+        assert.deepEqual(await own(), []);
+        await assert.rejects(sendNote(refused, "Fora do canal"), /indisponível/);
+        await assert.rejects(sendNote(report, " "), /caracteres/);
+        await assert.rejects(markRead(refused), /indisponível/);
+        await markRead(report);
+        assert.equal((await summary()).unread, 0);
+        assert.equal((await summary()).pending, 1);
+        assert.equal(await mediaVisible(media), 1);
+        assert.equal(await mediaVisible(refusedMedia), 0);
+        await assert.rejects(publish(report, politics, ["trânsito"]), /permissão para publicar/);
+        await assert.rejects(publish(report, health, []), /tags/);
+
+        await identity(admin);
+        await scalar("select public.giro_set_occurrence_reviewer($1,'leitor_um') as value", [
+          politics,
+        ]);
+        await identity(first);
+        const slug = await publish(report, politics, ["trânsito"]);
+        assert.equal(await publish(report, politics, ["trânsito"]), slug);
+        const published = await scalar(
+          "select to_jsonb(p) as value from public.posts p where id=$1",
+          [report],
+        );
+        assert.equal(published.title, "Correção");
+        assert.equal(published.channel_id, politics);
+        assert.equal(published.image_key, "ocorrencia:" + media);
+        assert.equal(published.is_urgent, false);
+        await scalar("select public.giro_review_occurrence($1,false) as value", [refused]);
+        await assert.rejects(publish(refused, politics, ["trânsito"]), /já foi avaliada/);
+        assert.equal((await reviewList(true)).find(({ id }) => id === report).status, "published");
+        await sendNote(report, "Obrigado pelo relato.");
+        await sendNote(report, "Obrigado pelo relato.");
+        await assert.rejects(sendNote(report, "Outra nota"), /já recebeu/);
+        await identity(second);
+        assert.equal((await own()).find(({ id }) => id === report).note, "Obrigado pelo relato.");
+        assert.equal((await own()).find(({ id }) => id === refused).note, null);
+        await identity(first);
+        assert.deepEqual(await queue(), []);
+        assert.equal((await summary()).unread, 0);
+        await identity(null, "anon");
+        assert.equal(await mediaVisible(media), 1);
+        assert.equal(await mediaVisible(refusedMedia), 0);
+        await identity(admin);
+        await scalar("select public.giro_set_occurrence_reviewer($1,null,$2) as value", [
+          politics,
+          first,
+        ]);
+        await identity(first);
+        assert.equal(await mediaVisible(refusedMedia), 0);
+      },
+    );
+    await context.test(
+      "visão de métricas conta usuários únicos, tendência e saúde editorial sem amostras",
+      async () => {
+        await database.exec("reset role");
+        const migration = await readFile(
+          new URL("../supabase/migrations/202612020003_giro_metrics_overview.sql", import.meta.url),
+          "utf8",
+        );
+        await database.exec(migration);
+        await database.exec(migration);
+        const [publishedId, pendingId] = [
+          "70000000-0000-4000-8000-000000000001",
+          "70000000-0000-4000-8000-000000000002",
+        ];
+        await database.query(
+          "insert into public.daily_activity(user_id,day) values ($1,'2025-01-17'),($1,'2025-01-20'),($1,'2025-01-22'),($2,'2025-01-21'),($3,'2025-01-18') on conflict do nothing",
+          [first, second, admin],
+        );
+        await database.query("update auth.users set created_at='2025-01-21 13:00+00' where id=$1", [
+          second,
+        ]);
+        await database.query(
+          "update public.posts set published_at='2025-01-21 12:00+00' where id in ($1,$2)",
+          [publishedId, post],
+        );
+        await database.query(
+          "insert into public.post_likes(post_id,user_id,created_at) values ($1,$2,'2025-01-21 15:00+00'),($3,$2,'2025-01-21 15:00+00') on conflict do nothing",
+          [publishedId, second, post],
+        );
+        await database.query(
+          "update public.giro_occurrences set submitted_at='2025-01-20 12:00+00', reviewed_at='2025-01-21 12:00+00' where id=$1",
+          [publishedId],
+        );
+        await database.query(
+          "update public.giro_occurrences set status='pending', submitted_at='2024-12-25 12:00+00', reviewed_at=null where id=$1",
+          [pendingId],
+        );
+        const metrics = (channel = null) =>
+          scalar("select public.giro_metrics_overview('2025-01-20','2025-01-22',$1) as value", [
+            channel,
+          ]);
+        await identity(null, "anon");
+        await assert.rejects(metrics(), /permission denied/);
+        await identity(first);
+        await assert.rejects(metrics(), /Acesso negado/);
+        await identity(admin);
+        const result = await metrics();
+        assert.equal(result.active, 2);
+        assert.equal(result.returning, 1);
+        assert.equal(result.previous_active, 2);
+        assert.equal(result.published, 1);
+        assert.deepEqual(
+          result.trend.map(({ active, signups }) => [active, signups]),
+          [
+            [1, 0],
+            [1, 1],
+            [1, 0],
+          ],
+        );
+        assert.deepEqual(result.interactions, { likes: 1, comments: 0, saves: 0 });
+        assert.deepEqual(
+          result.posts.map(({ id }) => id),
+          [publishedId],
+        );
+        assert.deepEqual(result.occurrences, {
+          received: 1,
+          reviewed: 1,
+          pending: 1,
+          overdue: 1,
+          median_hours: 24,
+        });
+        const healthMetrics = await metrics(health);
+        assert.equal(healthMetrics.active, 1);
+        assert.ok(healthMetrics.trend.every(({ signups }) => signups === null));
+        assert.equal(healthMetrics.published, 0);
+        const previousHistory = await scalar(
+          "select public.giro_metrics_overview('2024-12-01','2025-01-30') as value",
+        );
+        assert.equal(previousHistory.grain, "week");
+        assert.equal(previousHistory.previous_active, null);
+        assert.equal(previousHistory.trend[0].active, null);
+      },
+    );
+    await context.test(
+      "administrador responde a uma conversa existente e não inicia atendimento",
+      async () => {
+        await database.exec("reset role");
+        const migration = await readFile(
+          new URL(
+            "../supabase/migrations/202612020004_giro_admin_support_replies.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        );
+        await database.exec(migration);
+        await database.exec(migration);
+        await identity(admin);
+        await assert.rejects(
+          database.exec("select public.giro_send('Tentativa de iniciar','Suporte')"),
+          /Use a caixa de atendimento/,
+        );
+        const response = await scalar(
+          "select public.giro_send('Resposta administrativa','Suporte',$1) as value",
+          [conversation],
+        );
+        assert.equal(response, conversation);
+        await identity(first);
+        const thread = await scalar("select public.giro_thread($1) as value", [conversation]);
+        assert.ok(thread.some((item) => item.body === "Resposta administrativa"));
+        await identity(second);
+        const opened = await scalar(
+          "select public.giro_send('Preciso de ajuda','Suporte') as value",
+        );
+        assert.ok(opened);
+        assert.notEqual(opened, conversation);
+      },
+    );
+    await context.test(
+      "anúncios aceitam gestão administrativa e vídeos apenas no período de exibição",
+      async () => {
+        await database.exec("reset role");
+        const migration = await readFile(
+          new URL("../supabase/migrations/202612020005_giro_sponsored_ads.sql", import.meta.url),
+          "utf8",
+        );
+        await database.exec(migration);
+        await database.exec(migration);
+        const id = "80000000-0000-4000-8000-000000000001";
+        const save = (duration = 60, type = "video/mp4") =>
+          scalar(
+            "select public.giro_ad_save($1,'Loja do Giro',$2,2,date_trunc('minute',now())-interval '10 min',date_trunc('minute',now())+interval '2 hours',$3) as value",
+            [id, duration, type],
+          );
+        const active = () => scalar("select public.giro_active_ads() as value");
+        const enable = (enabled) =>
+          scalar("select public.giro_ad_enable($1,$2) as value", [id, enabled]);
+        const canDownload = (path) =>
+          scalar(
+            "select count(*)::int as value from storage.objects where bucket_id='giro-ads' and name=$1",
+            [path],
+          );
+
+        await identity(first);
+        await assert.rejects(save(), /Acesso negado/);
+        await assert.rejects(enable(true), /Acesso negado/);
+        await assert.rejects(database.exec("select public.giro_admin_ads()"), /Acesso negado/);
+        await identity(admin);
+        await assert.rejects(save(45), /Confira patrocinador/);
+        await assert.rejects(save(60, "image/jpeg"), /MP4 ou WebM/);
+        const ad = await save();
+        assert.equal(ad.state, "draft");
+        await assert.rejects(enable(true), /Envie o vídeo/);
+        await database.query("insert into storage.objects(bucket_id,name) values('giro-ads',$1)", [
+          ad.path,
+        ]);
+        await identity(null, "anon");
+        assert.deepEqual((await active()).ads, []);
+        assert.equal(await canDownload(ad.path), 0);
+        await identity(admin);
+        await enable(true);
+        assert.equal((await save()).state, "enabled");
+        await identity(null, "anon");
+        const shown = (await active()).ads[0];
+        assert.equal(shown.id, id);
+        assert.equal(shown.daily_limit, 2);
+        assert.equal(shown.duration_seconds, 60);
+        assert.equal(await canDownload(ad.path), 1);
+        await identity(admin);
+        await enable(false);
+        await identity(null, "anon");
+        assert.deepEqual((await active()).ads, []);
+        assert.equal(await canDownload(ad.path), 0);
+        await identity(admin);
+        await enable(true);
+        await database.query(
+          "select public.giro_ad_save($1,'Loja do Giro',60,2,now()+interval '1 day',now()+interval '2 days',null)",
+          [id],
+        );
+        await identity(null, "anon");
+        assert.deepEqual((await active()).ads, []);
+        assert.equal(await canDownload(ad.path), 0);
+      },
+    );
+    await context.test(
+      "notificações respeitam a preferência e isolam eventos privados",
+      async () => {
+        await database.exec("reset role");
+        const migration = await readFile(
+          new URL("../supabase/migrations/202612020006_giro_notifications.sql", import.meta.url),
+          "utf8",
+        );
+        await database.exec(migration);
+        await database.exec(migration);
+        const preference = (value) =>
+          scalar("select public.giro_set_notification_preference($1) as value", [value]);
+        const notifications = () => scalar("select public.giro_notifications() as value");
+        await identity(null, "anon");
+        await assert.rejects(notifications(), /permission denied/);
+        await identity(first);
+        assert.equal((await notifications()).enabled, null);
+        await preference(false);
+        assert.equal((await notifications()).enabled, false);
+        await preference(true);
+        await identity(second);
+        await preference(true);
+        await identity(editor);
+        await preference(true);
+        assert.deepEqual((await notifications()).items, []);
+
+        await database.exec("reset role");
+        await database.query(
+          "update public.giro_notification_preferences set enabled_since=now()-interval '1 hour', seen_through=now()-interval '1 hour'",
+        );
+        await database.exec("update public.posts set published_at=now()-interval '2 days' where not is_demo");
+        const p = "90000000-0000-4000-8000-000000000001";
+        const u = "90000000-0000-4000-8000-000000000002";
+        await database.query(
+          "insert into public.posts(id,slug,channel_id,title,summary,tags,is_demo,is_urgent,published_at) values ($1,'notificavel',$2,'Notícia nova','Resumo',array['cidade'],false,false,now()-interval '20 minutes'),($3,'urgente',$4,'Notícia urgente','Resumo',array['cidade'],false,true,now()-interval '10 minutes')",
+          [p, health, u, politics],
+        );
+        await database.query(
+          "insert into public.channel_follows(user_id,channel_id,created_at) values ($1,$2,now()-interval '2 hours') on conflict (user_id,channel_id) do update set created_at=excluded.created_at",
+          [first, health],
+        );
+        const comment = await scalar(
+          "insert into public.comments(post_id,user_id,body,created_at) values ($1,$2,'Comentário',now()-interval '9 minutes') returning id as value",
+          [p, first],
+        );
+        await database.query(
+          "insert into public.comments(post_id,user_id,parent_id,body,created_at) values($1,$2,$3,'Resposta',now()-interval '8 minutes')",
+          [p, second, comment],
+        );
+        const report = "70000000-0000-4000-8000-000000000001";
+        await database.query(
+          "update public.giro_occurrences set reviewed_at=now()-interval '6 minutes' where id=$1",
+          [report],
+        );
+        await database.query(
+          "update public.giro_occurrence_notes set sent_at=now()-interval '5 minutes' where occurrence_id=$1",
+          [report],
+        );
+
+        await identity(first);
+        const feed = await notifications();
+        assert.deepEqual(
+          feed.items.map(({ kind }) => kind),
+          ["reply", "urgent", "post"],
+        );
+        assert.equal(feed.unread, 3);
+        await scalar("select public.giro_mark_notifications_read($1) as value", [feed.latest_at]);
+        assert.equal((await notifications()).unread, 0);
+
+        await identity(second);
+        assert.deepEqual(
+          (await notifications()).items.map(({ kind }) => kind),
+          ["note", "decision", "urgent"],
+        );
+        await preference(false);
+        assert.deepEqual((await notifications()).items, []);
+        await preference(true);
+        assert.deepEqual((await notifications()).items, []);
+
+        await identity(editor);
+        assert.deepEqual(
+          (await notifications()).items.map(({ kind }) => kind),
+          ["urgent"],
+        );
+      },
+    );
   } finally {
     await database.close();
   }

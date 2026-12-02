@@ -2,13 +2,15 @@ import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { useAuth, useMyState } from "@/hooks/useAuth";
+import { useMyState } from "@/hooks/useAuth";
 import { community, type Profile } from "@/lib/community";
 import { supabase } from "@/lib/supabase";
 import { PageHeader } from "@/components/giro/AppShell";
 import { Access } from "@/components/giro/Access";
 import { UserAvatar } from "@/components/giro/UserAvatar";
 import { AvatarEditor } from "@/components/giro/AvatarEditor";
+import { TopicPicker } from "@/components/giro/TopicPicker";
+import { topicKey } from "@/lib/topics";
 import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/perfil")({
@@ -33,8 +35,10 @@ function ProfilePage() {
   return <ProfileForm key={me.data.profile.id} profile={me.data.profile} />;
 }
 function ProfileForm({ profile }: { profile: Profile }) {
-  const { user } = useAuth();
   const [busy, setBusy] = useState(false);
+  const [interests, setInterests] = useState(() => [
+    ...new Map(profile.interests.filter(topicKey).map((tag) => [topicKey(tag), tag])).values(),
+  ]);
   const cache = useQueryClient();
   async function refresh() {
     await cache.invalidateQueries({ queryKey: ["me"] });
@@ -43,22 +47,23 @@ function ProfileForm({ profile }: { profile: Profile }) {
   }
   async function saveAvatar(blob: Blob | null) {
     setBusy(true);
-    const path = blob ? `${user!.id}/${crypto.randomUUID()}.webp` : null;
+    const extension = blob?.type === "image/png" ? "png" : "webp";
+    const path = blob ? `${profile.id}/${crypto.randomUUID()}.${extension}` : null;
     try {
       if (blob && path) {
         const result = await supabase.storage
           .from("avatars")
-          .upload(path, blob, { contentType: "image/webp" });
+          .upload(path, blob, { contentType: blob.type });
         if (result.error) throw result.error;
       }
       try {
         await community("giro_avatar", { p_path: path });
       } catch (error) {
-        if (path) await supabase.storage.from("avatars").remove([path]);
-        throw error;
+        const current = await community<Profile | null>("giro_profile").catch(() => null);
+        if (!current || current.avatar_url !== path) throw error;
       }
       await refresh();
-      if (profile.avatar_url?.startsWith(`${user!.id}/`))
+      if (profile.avatar_url?.startsWith(`${profile.id}/`))
         await supabase.storage.from("avatars").remove([profile.avatar_url]);
       toast.success(blob ? "Foto atualizada." : "Foto removida.");
     } finally {
@@ -67,22 +72,28 @@ function ProfileForm({ profile }: { profile: Profile }) {
   }
   return (
     <div className="space-y-6 p-5">
-      <div className="flex items-center gap-3">
-        <UserAvatar url={profile.avatar_url} name={profile.display_name} />
-        <span>{profile.display_name ?? "Leitor"}</span>
-      </div>
-      <AvatarEditor onSave={saveAvatar} busy={busy} />
-      {profile.avatar_url && (
-        <Button
-          disabled={busy}
-          variant="outline"
-          onClick={() =>
-            saveAvatar(null).catch(() => toast.error("Não foi possível remover a foto."))
-          }
-        >
-          Remover foto
-        </Button>
-      )}
+      <section className="space-y-3 rounded-2xl border bg-card p-4" aria-label="Foto de perfil">
+        <div className="flex items-center gap-3">
+          <UserAvatar url={profile.avatar_url} name={profile.display_name} />
+          <div>
+            <h2 className="font-semibold">Foto de perfil</h2>
+            <p className="text-sm text-muted-foreground">{profile.display_name ?? "Leitor"}</p>
+          </div>
+        </div>
+        <AvatarEditor onSave={saveAvatar} busy={busy} hasPhoto={Boolean(profile.avatar_url)} />
+        {profile.avatar_url && (
+          <Button
+            type="button"
+            disabled={busy}
+            variant="ghost"
+            onClick={() =>
+              saveAvatar(null).catch(() => toast.error("Não foi possível remover a foto."))
+            }
+          >
+            Remover foto
+          </Button>
+        )}
+      </section>
       <form
         className="space-y-4"
         onSubmit={async (event) => {
@@ -97,10 +108,7 @@ function ProfileForm({ profile }: { profile: Profile }) {
                 bio: String(fields.get("bio")),
                 city: String(fields.get("city")),
                 state: String(fields.get("state")).toUpperCase(),
-                interests: String(fields.get("interests"))
-                  .split(",")
-                  .map((value) => value.trim())
-                  .filter(Boolean),
+                interests,
                 show_location: fields.get("show_location") === "on",
               },
             });
@@ -136,15 +144,10 @@ function ProfileForm({ profile }: { profile: Profile }) {
             />
           </label>
         ))}
-        <label className="block">
-          Interesses (privados, separados por vírgula)
-          <input
-            name="interests"
-            defaultValue={profile.interests.join(", ")}
-            maxLength={1000}
-            className="mt-1 w-full rounded-xl border bg-card p-3"
-          />
-        </label>
+        <TopicPicker label="Interesses" selected={interests} onChange={setInterests} />
+        <p className="text-sm text-muted-foreground">
+          Escolha as tags que você quer ver primeiro na aba Para você.
+        </p>
         <label className="flex gap-2">
           <input type="checkbox" name="show_location" defaultChecked={profile.show_location} />
           Permitir exibição pública de cidade e estado

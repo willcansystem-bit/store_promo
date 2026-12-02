@@ -9,7 +9,9 @@ const state = vi.hoisted(() => ({
   oauth: vi.fn(),
   getUser: vi.fn(),
   upsert: vi.fn(),
+  toastError: vi.fn(),
 }));
+vi.mock("sonner", () => ({ toast: { error: state.toastError } }));
 vi.mock("@/lib/supabase", () => ({
   supabase: {
     auth: { signInWithOAuth: state.oauth, getUser: state.getUser },
@@ -90,7 +92,7 @@ describe("Entrada somente com Google", () => {
     expect(window.location.hash).toBe("");
     expect(screen.getByRole("button", { name: "Continuar com Google" })).toBeEnabled();
   });
-  it("conclui o seguir pendente e retorna à rota após autenticação", async () => {
+  it("conclui o seguir pendente e abre Últimas mesmo com outra aba salva", async () => {
     state.auth.user = { id: "reader" };
     sessionStorage.setItem("giro:follow", "channel-health");
     sessionStorage.setItem("giro:next", "/?tab=para-voce");
@@ -101,19 +103,47 @@ describe("Entrada somente com Google", () => {
         { onConflict: "user_id,channel_id", ignoreDuplicates: true },
       ),
     );
-    await waitFor(() => expect(state.navigate).toHaveBeenCalledWith({ to: "/?tab=para-voce" }));
+    await waitFor(() =>
+      expect(state.navigate).toHaveBeenCalledWith({
+        to: "/",
+        search: { tab: "ultimas" },
+        replace: true,
+      }),
+    );
     expect(sessionStorage.getItem("giro:follow")).toBeNull();
   });
-  it("preserva a intenção quando seguir falha e permite retomar", async () => {
+  it("abre o início após uma tentativa de entrar em Configurações", async () => {
+    state.auth.user = { id: "reader" };
+    sessionStorage.setItem("giro:next", "/configuracoes");
+    renderLogin();
+    await waitFor(() =>
+      expect(state.navigate).toHaveBeenCalledWith({
+        to: "/",
+        search: { tab: "ultimas" },
+        replace: true,
+      }),
+    );
+    expect(sessionStorage.getItem("giro:next")).toBeNull();
+  });
+
+  it("abre o início mesmo se não conseguir seguir o canal", async () => {
     state.auth.user = { id: "reader" };
     state.upsert.mockResolvedValueOnce({ error: new Error("Offline") });
     sessionStorage.setItem("giro:follow", "channel-health");
     sessionStorage.setItem("giro:next", "/canais");
     renderLogin();
-    expect(await screen.findByRole("alert")).toHaveTextContent("não foi possível seguir");
-    expect(sessionStorage.getItem("giro:follow")).toBe("channel-health");
-    expect(state.navigate).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Continuar" }));
-    await waitFor(() => expect(state.navigate).toHaveBeenCalledWith({ to: "/canais" }));
+    await waitFor(() =>
+      expect(state.navigate).toHaveBeenCalledWith({
+        to: "/",
+        search: { tab: "ultimas" },
+        replace: true,
+      }),
+    );
+    await waitFor(() =>
+      expect(state.toastError).toHaveBeenCalledWith(
+        expect.stringContaining("Não foi possível seguir"),
+      ),
+    );
+    expect(sessionStorage.getItem("giro:follow")).toBeNull();
   });
 });

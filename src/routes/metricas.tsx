@@ -1,24 +1,14 @@
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { Download } from "lucide-react";
 import { community } from "@/lib/community";
 import { PageHeader, channelsQuery } from "@/components/giro/AppShell";
 import { Access } from "@/components/giro/Access";
 import { Button } from "@/components/ui/button";
+import { downloadMetricsCsv, type Metrics, type MetricsOverview } from "@/lib/metrics-export";
+import { AudienceTrend, ChannelGrowth } from "@/components/giro/MetricsCharts";
 
-type Distribution = { label: string; total: number }[];
-type Metrics = {
-  total: number;
-  new_users: number;
-  active: number;
-  history_since: string | null;
-  followers: { id: string; name: string; followers: number; growth: number }[];
-  evolution: { day: string; channel_id: string; net_change: number }[];
-  posts: { id: string; title: string; likes: number; comments: number; saves: number }[];
-  cities: Distribution;
-  states: Distribution;
-  interests: Distribution;
-};
 type Reader = {
   id: string;
   display_name: string | null;
@@ -48,16 +38,31 @@ function MetricsPage() {
   const [channel, setChannel] = useState("");
   const [rank, setRank] = useState<"likes" | "comments" | "saves">("likes");
   const channels = useQuery(channelsQuery());
+  const validPeriod = Boolean(from && to && from <= to);
+  const filters = { p_from: from, p_to: to, p_channel: channel || null };
   const query = useQuery({
     queryKey: ["metrics", from, to, channel],
-    enabled: !!from && !!to && from <= to,
-    queryFn: () =>
-      community<Metrics>("giro_metrics", { p_from: from, p_to: to, p_channel: channel || null }),
+    enabled: validPeriod,
+    queryFn: () => community<Metrics>("giro_metrics", filters),
+  });
+  const overviewQuery = useQuery({
+    queryKey: ["metrics-overview", from, to, channel],
+    enabled: validPeriod,
+    queryFn: () => community<MetricsOverview>("giro_metrics_overview", filters),
+    retry: false,
   });
   const data = query.data;
+  const overview = overviewQuery.data;
+  const orderedPosts = [...(overview?.posts ?? data?.posts ?? [])].sort(
+    (left, right) => right[rank] - left[rank],
+  );
+  const rankedPosts = orderedPosts.filter((post) => post[rank] > 0);
+  const canExport = Boolean(
+    data && validPeriod && !query.isFetching && !overviewQuery.isFetching && !query.isError,
+  );
   return (
     <div className="space-y-6 p-4">
-      <div className="flex flex-wrap gap-3">
+      <div className="flex flex-wrap gap-3 rounded-2xl border bg-card p-3">
         <label>
           De
           <input
@@ -93,6 +98,31 @@ function MetricsPage() {
             ))}
           </select>
         </label>
+        <Button
+          type="button"
+          variant="outline"
+          className="self-end"
+          disabled={!canExport}
+          onClick={() => {
+            if (!data || !canExport) return;
+            const channelName = channel
+              ? (channels.data?.find((item) => item.id === channel)?.name ??
+                data.followers.find((item) => item.id === channel)?.name ??
+                channel)
+              : "Todos os canais";
+            downloadMetricsCsv(
+              {
+                ...data,
+                posts: orderedPosts,
+                ...(overview ? { overview, active: overview.active } : {}),
+              },
+              { from, to, channel: channelName },
+            );
+          }}
+        >
+          <Download aria-hidden="true" />
+          Exportar CSV
+        </Button>
       </div>
       {from > to && <p role="alert">Escolha um período válido.</p>}
       {query.isFetching && <p>Carregando métricas…</p>}
@@ -102,16 +132,43 @@ function MetricsPage() {
       {data && (
         <>
           <div className="grid grid-cols-2 gap-3">
-            <Stat label="Usuários cadastrados (total geral)" value={data.total} />
-            <Stat label="Novos cadastros no período (geral)" value={data.new_users} />
-            <Stat label="Usuários ativos no período" value={data.active} />
+            <Stat
+              label="Ativos no período"
+              value={overview?.active ?? data.active}
+              note={
+                overview?.previous_active != null
+                  ? `${signedNumber.format(overview.active - overview.previous_active)} ante o período anterior`
+                  : undefined
+              }
+            />
+            <Stat
+              label="Recorrentes no período"
+              value={overview?.returning ?? null}
+              note="Abriram o app em pelo menos dois dias diferentes."
+            />
+            <Stat label="Novos cadastros" value={data.new_users} note="Todos os canais" />
+            <Stat label="Publicações reais" value={overview?.published ?? null} />
           </div>
+          {overview && <AudienceTrend overview={overview} filtered={Boolean(channel)} />}
+          {overviewQuery.isError && (
+            <p className="text-sm text-muted-foreground" role="status">
+              {(overviewQuery.error as { code?: string }).code === "PGRST202"
+                ? "A série de atividade e os indicadores editoriais ficam disponíveis após a atualização do Supabase."
+                : "Não foi possível carregar os indicadores de atividade e conteúdo."}{" "}
+              <button
+                type="button"
+                className="text-primary underline"
+                onClick={() => overviewQuery.refetch()}
+              >
+                Tentar novamente
+              </button>
+            </p>
+          )}
           <p className="text-xs text-muted-foreground">
-            Ativo: usuário autenticado que abriu o app em um dia do período (UTC), contado uma vez.
-            O filtro de canal considera os seguidores atuais. Cadastros são globais. Interações são
-            relações ainda existentes criadas no período. Sem coleta de visualizações ou
-            compartilhamentos.
+            Atividade conta usuários autenticados em dias UTC. O filtro de canal considera seus
+            seguidores atuais. Base cadastrada no app: {numberFormat.format(data.total)}.
           </p>
+          {overview && <EditorialHealth overview={overview} />}
           <h2 className="text-lg font-bold">Seguidores e crescimento</h2>
           <p className="text-xs text-muted-foreground">
             Relações ativas e únicas por canal. A mesma pessoa pode seguir vários canais. Histórico
@@ -121,6 +178,7 @@ function MetricsPage() {
               : "a ativação da coleta"}
             ; o primeiro dia inclui a base existente, sem reconstruir o passado.
           </p>
+          <ChannelGrowth followers={data.followers} />
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
@@ -174,17 +232,20 @@ function MetricsPage() {
             <option value="comments">Comentários</option>
             <option value="saves">Salvamentos</option>
           </select>
+          {rankedPosts.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              Nenhuma publicação com esta interação no período.
+            </p>
+          )}
           <ul>
-            {[...data.posts]
-              .sort((left, right) => right[rank] - left[rank])
-              .map((post) => (
-                <li className="border-b py-3 text-sm" key={post.id}>
-                  <b>{post.title}</b>
-                  <p>
-                    {post.likes} curtidas · {post.comments} comentários · {post.saves} salvamentos
-                  </p>
-                </li>
-              ))}
+            {rankedPosts.map((post) => (
+              <li className="border-b py-3 text-sm" key={post.id}>
+                <b>{post.title}</b>
+                <p>
+                  {post.likes} curtidas · {post.comments} comentários · {post.saves} salvamentos
+                </p>
+              </li>
+            ))}
           </ul>
           <h2 className="font-bold">Distribuição atual dos usuários</h2>
           {(
@@ -211,11 +272,64 @@ function MetricsPage() {
     </div>
   );
 }
-function Stat({ label, value }: { label: string; value: number }) {
+const numberFormat = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+const signedNumber = new Intl.NumberFormat("pt-BR", { signDisplay: "exceptZero" });
+
+function EditorialHealth({ overview }: { overview: MetricsOverview }) {
+  const { occurrences, interactions } = overview;
+  const interactionsTotal = interactions.likes + interactions.comments + interactions.saves;
   return (
-    <div className="rounded-2xl border bg-card p-4">
+    <section className="space-y-3" aria-label="Saúde editorial">
+      <h2 className="text-lg font-bold">Saúde editorial</h2>
+      <div className="grid grid-cols-2 gap-3">
+        <Stat
+          label="Interações no período"
+          value={interactionsTotal}
+          note={`${numberFormat.format(interactions.likes)} curtidas · ${numberFormat.format(interactions.comments)} comentários · ${numberFormat.format(interactions.saves)} salvamentos`}
+        />
+        <Stat
+          label="Ocorrências recebidas"
+          value={occurrences.received}
+          note={`${numberFormat.format(occurrences.reviewed)} avaliadas no período`}
+        />
+        <Stat
+          label="Ocorrências pendentes agora"
+          value={occurrences.pending}
+          note={`${numberFormat.format(occurrences.overdue)} há mais de 24 h`}
+        />
+        <Stat
+          label="Mediana até avaliação"
+          value={occurrences.median_hours}
+          unit="h"
+          note="Considera as ocorrências avaliadas no período."
+        />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        As interações são ações ainda registradas em publicações reais de canais ativos.
+      </p>
+    </section>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  note,
+  unit,
+}: {
+  label: string;
+  value: number | null;
+  note?: string | undefined;
+  unit?: string;
+}) {
+  return (
+    <div className="space-y-1 rounded-2xl border bg-card p-4">
       <p className="text-xs text-muted-foreground">{label}</p>
-      <b className="text-2xl">{value}</b>
+      <b className="text-2xl tabular-nums">
+        {value === null ? "—" : numberFormat.format(value)}
+        {unit && value !== null && <span className="ml-1 text-sm">{unit}</span>}
+      </b>
+      {note && <p className="text-xs text-muted-foreground">{note}</p>}
     </div>
   );
 }

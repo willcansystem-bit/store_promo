@@ -1,11 +1,12 @@
 import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { community } from "@/lib/community";
 import { PageHeader } from "@/components/giro/AppShell";
 import { Access } from "@/components/giro/Access";
 import { TeamInbox } from "@/components/giro/TeamInbox";
+import { useRoles } from "@/hooks/useRoles";
 import { Button } from "@/components/ui/button";
 export const Route = createFileRoute("/administracao")({
   component: () => (
@@ -18,18 +19,26 @@ export const Route = createFileRoute("/administracao")({
   ),
 });
 function Administration() {
-  const [tab, setTab] = useState("inbox");
+  const [tab, setTab] = useState<"inbox" | "reports">("inbox");
+  const roles = useRoles();
   return (
     <>
-      <div className="flex gap-4 p-4">
+      <div className="flex flex-wrap gap-4 p-4">
         <button aria-pressed={tab === "inbox"} onClick={() => setTab("inbox")}>
           Caixa de atendimento
         </button>
         <button aria-pressed={tab === "reports"} onClick={() => setTab("reports")}>
           Moderação
         </button>
+        {roles.data?.admin && (
+          <Link to="/ocorrencias" search={{ aba: "revisar" }}>
+            Ocorrências
+          </Link>
+        )}
+        {roles.data?.admin && <Link to="/nova-postagem">Nova postagem</Link>}
       </div>
-      {tab === "inbox" ? <TeamInbox staff /> : <Reports />}
+      {tab === "inbox" && <TeamInbox staff />}
+      {tab === "reports" && <Reports />}
     </>
   );
 }

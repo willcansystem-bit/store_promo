@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle } from "lucide-react";
+import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
-import { consumeIntent, useAuth } from "@/hooks/useAuth";
+import { useAuth } from "@/hooks/useAuth";
 import { PageHeader } from "@/components/giro/AppShell";
 import { Button } from "@/components/ui/button";
 
@@ -42,7 +43,6 @@ function Login() {
   const launching = useRef(false);
   const finish = useCallback(async () => {
     attempted.current = true;
-    const channelId = sessionStorage.getItem("giro:follow");
     const {
       data: { user: currentUser },
       error: sessionError,
@@ -51,21 +51,32 @@ function Login() {
       throw new Error(
         "Não foi possível confirmar sua sessão. Tente entrar novamente com o Google.",
       );
-    if (channelId) {
-      const { error } = await supabase
-        .from("channel_follows")
-        .upsert(
-          { user_id: currentUser.id, channel_id: channelId },
-          { onConflict: "user_id,channel_id", ignoreDuplicates: true },
-        );
-      if (error)
-        throw new Error(
-          "Sua conta está conectada, mas não foi possível seguir o canal. Tente continuar novamente.",
-        );
+    let channelId: string | null = null;
+    try {
+      channelId = sessionStorage.getItem("giro:follow");
       sessionStorage.removeItem("giro:follow");
+      sessionStorage.removeItem("giro:next");
+    } catch {
+      // Login also works when session storage is blocked.
     }
-    await cache.invalidateQueries({ queryKey: ["me"] });
-    await navigate({ to: consumeIntent() ?? "/" });
+    if (channelId) {
+      const followChannel = async (id: string) => {
+        const { error } = await supabase
+          .from("channel_follows")
+          .upsert(
+            { user_id: currentUser.id, channel_id: id },
+            { onConflict: "user_id,channel_id", ignoreDuplicates: true },
+          );
+        if (error) throw error;
+        void cache.invalidateQueries({ queryKey: ["me"] });
+        void cache.invalidateQueries({ queryKey: ["channels"] });
+      };
+      void followChannel(channelId).catch(() =>
+        toast.error("Não foi possível seguir o canal. Abra o canal e tente novamente."),
+      );
+    }
+    void cache.invalidateQueries({ queryKey: ["me"] });
+    await navigate({ to: "/", search: { tab: "ultimas" }, replace: true });
   }, [cache, navigate]);
 
   useEffect(() => {

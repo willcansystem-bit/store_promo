@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useAuth, useMyState } from "@/hooks/useAuth";
 import { Feed } from "@/components/giro/Feed";
+import { topicKey } from "@/lib/topics";
 import { PageHeader } from "@/components/giro/AppShell";
 
 export const Route = createFileRoute("/")({
@@ -16,6 +17,9 @@ function Home() {
   const { user, loading } = useAuth();
   const me = useMyState();
   const follows = [...(me.data?.follows ?? [])].sort();
+  const interests = [
+    ...new Set((me.data?.profile?.interests ?? []).map(topicKey).filter(Boolean)),
+  ].sort();
   return (
     <>
       <PageHeader>
@@ -45,20 +49,31 @@ function Home() {
         <p className="p-6">Carregando seu giro…</p>
       ) : !user ? (
         <EmptyCta
-          text="Entre com Google para acompanhar os canais que você segue."
+          text="Entre com Google para acompanhar seus interesses e os canais que você segue."
           to="/entrar"
           cta="Entrar com Google"
         />
       ) : me.isError ? (
         <button className="p-6" onClick={() => me.refetch()}>
-          Não foi possível carregar seus canais. Tentar novamente
+          Não foi possível carregar suas preferências. Tentar novamente
         </button>
-      ) : follows.length === 0 ? (
-        <EmptyCta
-          text="Seu giro começa aqui. Siga os canais que você gosta para acompanhar as notícias."
-          to="/canais"
-          cta="Escolher canais"
+      ) : interests.length > 0 ? (
+        <Feed
+          queryKey={["para-voce", user.id, follows, interests]}
+          personalized
+          empty="Ainda não há notícias com suas tags ou dos canais que você segue."
         />
+      ) : follows.length === 0 ? (
+        <div className="text-center">
+          <EmptyCta
+            text="Seu giro começa aqui. Siga os canais que você gosta para acompanhar as notícias."
+            to="/canais"
+            cta="Escolher canais"
+          />
+          <Link to="/perfil" className="inline-block pb-6 text-primary">
+            Escolher tags de interesse
+          </Link>
+        </div>
       ) : (
         <Feed queryKey={["para-voce", user.id, follows.join(",")]} channelIds={follows} />
       )}

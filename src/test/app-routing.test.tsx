@@ -14,4 +14,11 @@ describe("App routing", () => {
 
     expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
   });
+
+  it("reconhece o envio e a revisão de ocorrências", () => {
+    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+    const matches = router.matchRoutes("/ocorrencias", { aba: "revisar" });
+    expect(matches.at(-1)?.routeId).toBe("/ocorrencias");
+    expect(matches.at(-1)?.search).toEqual({ aba: "revisar" });
+  });
 });

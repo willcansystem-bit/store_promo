@@ -106,8 +106,9 @@ dependem da aplicação da migração no ambiente conectado.
 ## Entrada pelo Google
 
 A interface usa exclusivamente `supabase.auth.signInWithOAuth` com `provider: google`.
-O retorno é para `/entrar` na mesma origem, onde a sessão é confirmada antes de
-retomar a ação pendente. O cliente Supabase existente processa o retorno OAuth.
+O retorno OAuth é para `/entrar` na mesma origem. Depois de confirmar a sessão, o
+Giro+ abre a página inicial na aba **Últimas** e tenta concluir um pedido pendente
+de seguir canal. O cliente Supabase processa o retorno OAuth.
 Não há formulário de senha, cadastro por e-mail nem envio de link mágico.
 
 O endereço local e o domínio publicado, incluindo `/entrar`, precisam estar na

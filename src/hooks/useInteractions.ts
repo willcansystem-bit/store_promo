@@ -1,18 +1,16 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { supabase } from "@/lib/supabase";
-import { rememberIntent, useAuth, useMyState } from "./useAuth";
+import { useAuth, useMyState } from "./useAuth";
 
 type MyState = NonNullable<ReturnType<typeof useMyState>["data"]>;
 
 export function useRequireAuth() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const path = useRouterState({ select: (s) => s.location.href });
   return (): boolean => {
     if (user) return true;
-    rememberIntent(path);
     toast("Entre para interagir", { description: "Continue com sua conta Google." });
     navigate({ to: "/entrar" });
     return false;

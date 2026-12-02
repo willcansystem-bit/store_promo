@@ -24,6 +24,32 @@ const base = "0000_migration.sql";
 const migrations = [
   ["202611060001_giro_community.sql", "../supabase/migrations/202611060001_giro_community.sql"],
   ["202611060002_guest_news_limit.sql", "../supabase/migrations/202611060002_guest_news_limit.sql"],
+  ["202612010001_giro_topic_feed.sql", "../supabase/migrations/202612010001_giro_topic_feed.sql"],
+  ["202612010002_giro_occurrences.sql", "../supabase/migrations/202612010002_giro_occurrences.sql"],
+  [
+    "202612020001_giro_occurrence_reads.sql",
+    "../supabase/migrations/202612020001_giro_occurrence_reads.sql",
+  ],
+  [
+    "202612020002_giro_occurrence_notes.sql",
+    "../supabase/migrations/202612020002_giro_occurrence_notes.sql",
+  ],
+  [
+    "202612020003_giro_metrics_overview.sql",
+    "../supabase/migrations/202612020003_giro_metrics_overview.sql",
+  ],
+  [
+    "202612020004_giro_admin_support_replies.sql",
+    "../supabase/migrations/202612020004_giro_admin_support_replies.sql",
+  ],
+  [
+    "202612020005_giro_sponsored_ads.sql",
+    "../supabase/migrations/202612020005_giro_sponsored_ads.sql",
+  ],
+  [
+    "202612020006_giro_notifications.sql",
+    "../supabase/migrations/202612020006_giro_notifications.sql",
+  ],
 ];
 
 async function apply(transaction, name, file) {

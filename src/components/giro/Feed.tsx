@@ -3,18 +3,27 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { ArrowUp } from "lucide-react";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
-import { fetchGuestPosts, fetchPosts, GUEST_POST_LIMIT, type PostCard } from "@/lib/api";
-import { rememberIntent, useAuth } from "@/hooks/useAuth";
+import {
+  fetchGuestPosts,
+  fetchPersonalPosts,
+  fetchPosts,
+  GUEST_POST_LIMIT,
+  type PersonalPostCard,
+  type PostCard,
+} from "@/lib/api";
+import { useAuth } from "@/hooks/useAuth";
 import { PostItem, PostSkeleton } from "./PostItem";
 
 export function Feed({
   queryKey,
   channelIds,
+  personalized = false,
   showFollow,
   empty,
 }: {
   queryKey: unknown[];
   channelIds?: string[];
+  personalized?: boolean;
   showFollow?: boolean;
   empty?: React.ReactNode;
 }) {
@@ -29,20 +38,29 @@ export function Feed({
     refetchOnMount: false,
     refetchOnWindowFocus: !user,
     initialPageParam: null as string | null,
-    queryFn: ({ pageParam }) =>
-      user ? fetchPosts({ cursor: pageParam, channelIds }) : fetchGuestPosts(),
+    queryFn: ({ pageParam }): Promise<(PostCard | PersonalPostCard)[]> => {
+      if (!user) return fetchGuestPosts();
+      if (personalized) return fetchPersonalPosts(pageParam);
+      return fetchPosts({ cursor: pageParam, channelIds });
+    },
     getNextPageParam: (last) => {
       const tail = last.at(-1);
-      return user && tail ? `${tail.published_at}|${tail.id}` : undefined;
+      if (!user || !tail) return undefined;
+      if ("match_count" in tail) return `${tail.match_count}|${tail.published_at}|${tail.id}`;
+      return `${tail.published_at}|${tail.id}`;
     },
   });
 
   const allPages: PostCard[] = (q.data?.pages ?? []).flat();
   const pages = user ? allPages : allPages.slice(0, GUEST_POST_LIMIT);
-  const newest = q.data?.pages[0]?.reduce<string | null>(
-    (m, p) => (!m || p.published_at > m ? p.published_at : m),
-    null,
-  );
+  const firstPost = q.data?.pages[0]?.[0];
+  const newest =
+    firstPost && "latest_at" in firstPost
+      ? firstPost.latest_at
+      : q.data?.pages[0]?.reduce<string | null>(
+          (m, p) => (!m || p.published_at > m ? p.published_at : m),
+          null,
+        );
 
   // Check for newer posts without shifting what the reader is looking at.
   const fresh = useQuery({
@@ -50,8 +68,12 @@ export function Feed({
     enabled: !!user && !!newest,
     refetchInterval: 60_000,
     queryFn: async () => {
-      const latest = await fetchPosts({ channelIds, limit: 1 });
-      return latest[0] && newest && latest[0].published_at > newest;
+      if (personalized) {
+        const [latest] = await fetchPersonalPosts(null, 1);
+        return Boolean(latest && newest && new Date(latest.latest_at) > new Date(newest));
+      }
+      const [latest] = await fetchPosts({ channelIds, limit: 1 });
+      return latest && newest && latest.published_at > newest;
     },
   });
 
@@ -132,7 +154,6 @@ export function Feed({
           </p>
           <Link
             to="/entrar"
-            onClick={() => rememberIntent("/?tab=ultimas")}
             className="inline-block rounded-full bg-primary px-5 py-2.5 font-semibold text-primary-foreground"
           >
             Entrar com Google

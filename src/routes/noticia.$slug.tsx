@@ -3,6 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Clock, Users } from "lucide-react";
 import { fetchPost, fetchPosts, fullDate, type Post } from "@/lib/api";
 import { postImage } from "@/lib/images";
+import { occurrenceMediaPath } from "@/lib/occurrences";
+import { OccurrenceMedia } from "@/components/giro/OccurrenceMedia";
 import { ChannelAvatar, DemoBadge, Verified } from "@/components/giro/Brand";
 import { PostActions } from "@/components/giro/PostActions";
 import { PostItem } from "@/components/giro/PostItem";
@@ -37,6 +39,7 @@ function PostRoute() {
 
 function PostPage({ post }: { post: Post }) {
   const img = postImage(post.image_key);
+  const occurrencePath = occurrenceMediaPath(post.image_key);
   const recipe = post.recipe as Recipe | null;
   const sources = (post.sources as { label: string; url: string }[]) ?? [];
   const related = useQuery({
@@ -108,6 +111,11 @@ function PostPage({ post }: { post: Post }) {
               {post.image_credit}
             </figcaption>
           )}
+        </figure>
+      )}
+      {occurrencePath && (
+        <figure className="mt-4 px-4">
+          <OccurrenceMedia path={occurrencePath} alt={post.image_alt ?? post.title} />
         </figure>
       )}
       <div className="px-4 py-5 text-[17px] leading-8 text-foreground/90">

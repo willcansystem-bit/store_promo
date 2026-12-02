@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({
   guest: vi.fn(),
   posts: vi.fn(),
 }));
-vi.mock("@/hooks/useAuth", () => ({ useAuth: () => state.auth, rememberIntent: vi.fn() }));
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => state.auth }));
 vi.mock("@/lib/api", () => ({
   GUEST_POST_LIMIT: 5,
   fetchGuestPosts: state.guest,

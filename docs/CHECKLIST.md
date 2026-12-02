@@ -2,6 +2,12 @@
 
 Atualize este arquivo na mesma alteração que concluir uma tarefa. Marque `[x]` depois de verificar o resultado e registre a data e a evidência nas verificações. Para tarefas pendentes, registre o bloqueio junto do item quando houver. Use o ambiente associado à tarefa ao registrar o resultado.
 
+## Ordem para seguir
+
+1. Fazer um login real de leitor e outro de administrador. Homologar a central de notificações, uma ocorrência e um anúncio com as funções já disponíveis no Supabase usado pelo Giro+.
+2. Preparar conteúdo real, o commit de lançamento e a hospedagem.
+3. Repetir os testes no domínio HTTPS antes de abrir ao público.
+
 ## 1. Ambiente local
 
 - [x] Documentar instalação, inicialização e comandos de validação para PowerShell no [README](../README.md).
@@ -23,8 +29,21 @@ Atualize este arquivo na mesma alteração que concluir uma tarefa. Marque `[x]`
 
 ## 3. Homologar os fluxos
 
+- [x] Exibir uma central de notificações no sino com alertas no app mediante escolha da conta, preferências em Configurações e marcação de leitura. Verificado em TypeScript, interface e PGlite.
+- [x] Adicionar Anúncios em Funções com vídeo vertical de até 90 segundos, tempo máximo na tela de 30, 60 ou 90 segundos, agendamento em formato brasileiro, pausa e limite diário por navegador.
+- [x] Direcionar administradores à Caixa de atendimento para responder às conversas abertas pelo leitor. Verificado em testes de interface e PGlite.
+- [x] Exibir Início e Funções na barra do administrador, com atalhos para as ferramentas e uma página exclusiva de Nova postagem. Validado em testes de navegação, permissões e TypeScript.
+- [x] Priorizar indicadores de audiência e saúde editorial no painel com gráficos, filtros e exportação CSV. Validado com TypeScript, testes de interface, PGlite e build.
+- [x] Exportar as métricas agregadas para CSV no painel administrativo, com os filtros de período e canal. Validado com TypeScript, testes e o módulo servido pelo Vite.
+- [x] Exibir Adicionar foto ou Trocar foto no Perfil e oferecer prévia, recorte e salvamento. Verificado nos testes de interface e na cópia local.
+- [x] Exibir quem enviou a ocorrência na fila de revisão e oferecer uma nota privada ao autor, disponível em Meus envios. TypeScript, interface e PGlite passaram.
+- [x] Oferecer acesso a Métricas para administradores e implementar o aviso visual de ocorrências não lidas. Testes locais, TypeScript e PGlite passaram.
+- [x] Adicionar o botão Urgência, envio autenticado com foto ou vídeo, fila por canal, edição editorial e decisão de publicação. Verificado em testes de interface, PGlite, TypeScript e build.
+- [x] Aplicar o efeito Liquid Glass aos cartões e à navegação. Conferido no Chrome em tema escuro, com TypeScript, testes de interface e build aprovados.
+- [ ] Completar a revisão visual do Liquid Glass no tema claro e em viewport móvel.
+- [x] Adicionar tags de interesse no perfil, ordenar o Para você por relevância e exigir tags na publicação administrativa. Verificado em testes de interface, banco local, TypeScript e build.
 - [ ] Confirmar até cinco prévias globais para visitantes e a exigência de login nas rotas protegidas.
-- [ ] Validar entrada pelo Google, retorno à rota solicitada, ação de seguir pendente e saída da conta.
+- [ ] Validar entrada pelo Google, redirecionamento para Início → Últimas, ação de seguir pendente e saída da conta.
 - [ ] Testar canais, busca, abas Últimas e Para você, rolagem, curtidas, notícias salvas, compartilhamento e notificações.
 - [ ] Validar edição de perfil, recorte e persistência de avatar, remoção de foto e privacidade do perfil público.
 - [ ] Validar comentários, respostas, edição e exclusão pelo autor, denúncia e moderação.
@@ -32,15 +51,106 @@ Atualize este arquivo na mesma alteração que concluir uma tarefa. Marque `[x]`
 - [ ] Validar permissões de editor e administrador, acesso às métricas e coerência dos dados nas telas.
 - [ ] Revisar os fluxos principais em desktop e celular e conferir estados de carregamento, vazio e erro.
 
-## 4. Publicar e acompanhar
+## 4. Preparar o lançamento em produção
 
-- [ ] Corrigir os problemas de homologação e repetir as verificações afetadas.
-- [ ] Escolher a hospedagem para o servidor Node.js, publicar o build homologado e verificar a URL.
-- [ ] Conferir migrações e redirecionamentos no Supabase de produção e repetir os fluxos principais na URL publicada.
-- [ ] Verificar erros após a publicação e registrar a versão em produção e o procedimento de reversão.
+### 4.1 Banco e armazenamento
+
+O SQL Editor confirmou a atualização de leituras, notas, atendimento e notificações. Na checagem da API em 02/12/2026, o histórico, a revisão de ocorrências e a central de notificações passaram a responder `42501` para visitante, confirmando que os endpoints estão presentes e exigem autenticação. A homologação com contas reais segue pendente.
+
+- [ ] Confirmar qual projeto Supabase receberá o tráfego público e se haverá ambiente separado de homologação. Preparar backup e registrar como recuperar o banco e os arquivos do Storage antes de aplicar migrações.
+- [ ] Conferir o histórico e aplicar as migrações pendentes na ordem do [script de migração](../scripts/migrate.mjs). Se for usado um projeto Supabase novo, seguir o bootstrap descrito no [README](../README.md).
+- [x] Aplicar a [migração de leituras de ocorrências](../supabase/migrations/202612020001_giro_occurrence_reads.sql). O SQL Editor retornou `leituras = true`.
+- [x] Aplicar a [migração de notas privadas](../supabase/migrations/202612020002_giro_occurrence_notes.sql). O SQL Editor retornou `notas = true` e a API reconheceu o histórico e a lista de revisão.
+- [ ] Conferir o histórico de aplicação das [tags](../supabase/migrations/202612010001_giro_topic_feed.sql), das [ocorrências](../supabase/migrations/202612010002_giro_occurrences.sql) e da [visão de métricas](../supabase/migrations/202612020003_giro_metrics_overview.sql) no projeto que será publicado.
+- [ ] Confirmar que `giro-occurrences` e `giro-ads` são privados e que `avatars` permite alterar apenas a foto da própria conta. Fazer uploads reais e conferir que uma conta de fora do canal não acessa a mídia privada.
+
+### 4.2 Login e permissões
+
+- [ ] Confirmar que existe uma conta administradora da operação e preparar contas de teste de leitor, editor e responsável por canal. Usar uma conta de fora do canal no teste de isolamento.
+- [ ] Conferir Início e Funções na barra com uma conta real de administrador e confirmar que Nova postagem abre o formulário. Verificar o menu e o bloqueio das páginas com um editor.
+- [ ] Definir os responsáveis pelos canais que entrarão no ar e confirmar o acesso de cada um à fila correspondente. Registrar quem pode conceder ou retirar acesso administrativo.
+- [ ] Configurar o endereço público como **Site URL** no Supabase Auth e incluir a URL HTTPS completa com `/entrar` em **Redirect URLs**.
+- [ ] Conferir o callback do Supabase no Google Cloud e validar o login com um usuário do público da estreia, inclusive fora da lista de testes se a estreia for aberta. Confirmar se o erro 500 do Google se repete no fluxo completo.
+- [ ] Confirmar login, saída da conta e redirecionamento para Início → Últimas no domínio público. Verificar que leitor não consegue abrir Métricas ou publicar.
+
+### 4.3 Homologar os fluxos que dependem do Supabase real
+
+- [x] Aplicar [a migração de notificações](../supabase/migrations/202612020006_giro_notifications.sql). O SQL Editor retornou `notificacoes = true` e a API reconheceu a central.
+- [ ] Testar o aceite e a recusa no primeiro login, a preferência em Configurações, o aviso no sino e a privacidade com duas contas reais.
+- [ ] Conferir o histórico da [migração de anúncios](../supabase/migrations/202612020005_giro_sponsored_ads.sql) no projeto de destino. Confirmar com arquivos MP4 ou WebM, incluindo um vídeo abaixo de 30 segundos, que duas campanhas alternam, respeitam horário e limite diário, fecham imediatamente e reaparecem após dez minutos sem rolar. Conferir a exibição ampliada sem moldura e a rotação ao abrir ou voltar do segundo plano em desktop e celular.
+- [x] Aplicar [a migração do atendimento](../supabase/migrations/202612020004_giro_admin_support_replies.sql). O SQL Editor retornou `atendimento = true`.
+- [ ] Testar o envio inicial com leitor e a resposta com administrador no Supabase real.
+- [x] Sincronizar a interface de ocorrências com a cópia local do Giro+ e conferir o botão Urgência na página servida.
+- [ ] Enviar uma ocorrência como leitor com foto e repetir o teste com vídeo. Conferir o canal de destino e o acesso ao anexo na revisão.
+- [ ] Confirmar que o botão Urgência sinaliza uma ocorrência nova para o administrador e que abrir o relato encerra o aviso somente para aquela conta. Conferir que o relato continua pendente na fila.
+- [ ] Corrigir a matéria, ajustar título e resumo, selecionar tags e publicar num canal autorizado. Depois, repetir com outro relato e testar a recusa.
+- [ ] Enviar uma nota privada antes ou depois da avaliação e confirmar que o autor a recebe em **Meus envios**. Testar com uma terceira conta que não deve ter acesso ao relato nem à nota.
+- [ ] Publicar uma notícia diretamente pela administração e confirmar que o banco exige tags. Conferir se escolher tags no Perfil muda a ordem da aba **Para você**.
+- [ ] Trocar e remover uma foto de perfil e confirmar a persistência após atualizar a página.
+- [ ] Abrir **Métricas** como administrador, comparar um período com dados conhecidos e conferir gráficos, filtro de canal e CSV com o mesmo período. Confirmar que o CSV contém os agregados e exclui a lista individual de leitores.
+- [ ] Concluir os demais testes de homologação da seção 3, incluindo as prévias de visitante, moderação, atendimento e navegação em celular. Corrigir falhas e repetir os cenários afetados.
+- [ ] Testar em rede lenta e durante falhas temporárias: upload interrompido, vídeo indisponível, sessão vencida e tentativa repetida de publicar. Confirmar que a interface informa o problema e evita duplicar postagens.
+- [ ] Conferir teclado, foco e contraste nos fluxos de login, anúncio, envio de ocorrência e publicação. Confirmar que o vídeo pode ser fechado em telas pequenas e que o aviso visual respeita a preferência de movimento reduzido.
+- [ ] Conferir como são tratados envios repetidos de ocorrências, comentários, denúncias e mensagens. Verificar os limites e o fluxo de moderação antes de abrir o cadastro ao público.
+
+### 4.4 Preparar o conteúdo e a operação editorial
+
+- [ ] Definir quais canais vão estrear e revisar seus nomes, descrições e responsáveis.
+- [ ] Preparar notícias reais com título, resumo, matéria, tags e créditos quando aplicáveis. Conferir a página inicial e revisar a presença de exemplos na versão pública.
+- [ ] Decidir se dados antigos precisam ser recuperados para a estreia. Se forem necessários, validar a importação e conferir os registros importados antes da abertura.
+- [ ] Publicar os textos de privacidade e uso do app, incluindo o tratamento das fotos, dos vídeos, das notas privadas e dos dados coletados nas métricas. Definir o canal de suporte e quem atende ocorrências e denúncias.
+- [ ] Separar as contas e os dados usados na homologação do conteúdo editorial de lançamento. Na verificação de 02/12/2026, as cinco prévias públicas ainda eram demonstrativas.
+- [ ] Definir como o leitor solicita correção ou exclusão da conta e o que acontece com fotos, vídeos, comentários e notas privadas nesses casos.
+- [ ] Conferir autorização de uso dos vídeos de patrocinadores, identificação da publicidade, encerramento das campanhas e destino de pedidos de pausa. Definir como prestar contas das exibições se isso fizer parte da contratação.
+
+### 4.5 Preparar e publicar a versão do app
+
+- [x] Revisar os arquivos de código, testes, documentação e migrações que entram no commit local do Giro+.
+- [ ] Confirmar que a versão chegou ao repositório remoto.
+- [ ] Escolher uma hospedagem para o servidor Nitro em Node.js 22. Configurar o domínio HTTPS e as variáveis públicas do Supabase no build. Guardar credenciais administrativas nos painéis dos provedores ou em configuração local ignorada pelo Git.
+- [ ] Reproduzir a instalação com o lockfile e rodar os testes, TypeScript, lint e build a partir do commit candidato. Corrigir erros que possam afetar a execução. Usar os comandos do [README](../README.md).
+- [ ] Iniciar o build de produção com `node .output/server/index.mjs` em um ambiente de teste e validar página inicial, login e rotas protegidas.
+- [ ] Registrar o commit anterior, a forma de restaurar o app e o procedimento de recuperação do banco antes de publicar. Verificar se a equipe consegue recuperar o backup em um ambiente separado.
+- [ ] Configurar checagem da URL, logs de falhas e alertas para a equipe responsável. Conferir uso de armazenamento e tráfego de vídeo para acompanhar o custo depois da estreia.
+- [ ] Publicar o commit homologado e registrar o domínio, o commit e o horário da publicação.
+- [ ] Na URL publicada, confirmar que visitantes recebem até cinco prévias, que o login retorna ao Giro+ e que uma conta administradora consegue revisar ocorrências e exportar métricas. Fazer a checagem em desktop e celular.
+
+### 4.6 Acompanhar as primeiras horas de produção
+
+- [ ] Conferir os logs do servidor e do Supabase após a publicação, com atenção a falhas de login, upload, feed e exportação.
+- [ ] Confirmar que a equipe recebe ocorrências novas e que a atividade passa a aparecer nas métricas.
+- [ ] Registrar falhas observadas, decisões e correções. Se um fluxo essencial deixar de funcionar, usar o procedimento de reversão e repetir os testes após estabilizar.
 
 ## Verificações
 
+- 02/12/2026 — Revisada a lista de arquivos para o commit local. O conjunto inclui o código do Giro+, as migrações, os testes e o checklist. A confirmação no repositório remoto permanece pendente.
+- 02/12/2026 — O SQL Editor retornou `true` para leituras, notas, atendimento e notificações. A API confirmou a presença dos endpoints do histórico, da revisão e da central com o código `42501` para visitante. As rotas locais de ocorrências e notificações responderam HTTP 200.
+- 02/12/2026 — Após o SQL Editor informar `Success. No rows returned`, a API do projeto Giro+ ainda retornou `PGRST202` para histórico, revisão de ocorrências e notificações. A aplicação integral do SQL segue sem confirmação.
+- 02/12/2026 — A API reconheceu a visão de métricas e anunciou uma campanha ativa. Histórico de ocorrências e notificações retornaram `PGRST202`. As cinco prévias ainda eram demonstrativas. O SQL conjunto para leituras, notas, atendimento e notificações passou duas vezes em PGlite e confirmou as quatro funções. A versão atual passou nos 34 testes de interface, TypeScript, suíte de banco em memória e build Nitro. A aplicação no Supabase real continua pendente.
+- 02/12/2026 — Após um erro 500 exibido pelo Google, a verificação sem autenticação confirmou o `/entrar` local em HTTP 200, o redirecionamento do Supabase para o Google com o callback esperado e o redirecionamento do Google à etapa de identificação. O login completo com conta real segue pendente.
+- 02/12/2026 — A central substituiu o atalho de contato no sino. PGlite confirmou aceite e recusa, leitura e isolamento de respostas e ocorrências. TypeScript e 34 testes passaram. O servidor local entregou a central e o pedido de consentimento.
+- 02/12/2026 — Atualizada a orientação do formulário de ocorrências. O Vite serviu a nova frase na cópia local.
+- 02/12/2026 — Após confirmar o login, o Giro+ passou a abrir Início → Últimas. TypeScript e 32 testes passaram, incluindo o caso em que Configurações era a última tela e a falha ao seguir um canal. O Vite serviu o retorno atualizado. O teste com login Google real segue pendente.
+- 02/12/2026 — O Giro+ passou a tentar exibir um anúncio também ao voltar do segundo plano. Seis testes de anúncios passaram, incluindo a alternância na volta e o bloqueio após atingir o limite diário. A cópia local entregou o módulo atualizado.
+- 02/12/2026 — O anúncio foi ampliado para o maior vídeo 9:16 que cabe no visor, com o botão Fechar sobre a imagem e sem moldura. Os cinco testes de anúncios passaram, e o Vite entregou o CSS atualizado. A revisão visual com vídeo real segue pendente.
+- 02/12/2026 — Anúncios passaram a aceitar vídeos de menos de 30 segundos e até 90 segundos. A interface fecha ao fim de um vídeo curto e usa data DD/MM/AAAA e horário de 24 horas. TypeScript e 30 testes passaram. O servidor local entregou o formulário atualizado.
+- 02/12/2026 — Anúncios: o PGlite confirmou gestão exclusiva de administradores, vídeo privado antes da ativação e disponibilidade somente no período. Os testes de interface confirmaram rotação, limite diário, fechamento, reinício do intervalo ao rolar e encerramento por duração. TypeScript, 27 testes e o build Nitro passaram. As rotas e o módulo de exibição responderam no app local.
+- 02/12/2026 — Os testes confirmaram o atalho Caixa de atendimento, o redirecionamento de administradores e a abertura da conversa como leitor. O PGlite confirmou que a mensagem administrativa exige uma conversa existente. TypeScript e 25 testes de interface passaram. As rotas atualizadas responderam HTTP 200 localmente.
+- 02/12/2026 — O menu administrativo passou a ter Início e Funções. Os testes confirmaram os atalhos, o formulário em Nova postagem e o bloqueio para editores. TypeScript e 24 testes passaram. As rotas novas responderam HTTP 200 no servidor local.
+- 02/12/2026 — O checklist de produção foi detalhado com as migrações conferidas no repositório, os testes com contas reais, o conteúdo de estreia, a publicação e a reversão. As pendências de homologação e produção foram preservadas.
+- 02/12/2026 — Revisão de prontidão: no Supabase configurado, as RPCs de tags, ocorrências e visão de métricas foram reconhecidas e negaram acesso anônimo. As RPCs de leitura e histórico de ocorrências responderam `PGRST202`. O OAuth encaminhou ao Google. A API exibiu cinco prévias demonstrativas e proibiu consultar o corpo das notícias como visitante. A versão atual do app contém mudanças locais pendentes de commit.
+- 02/12/2026 — Durante o diagnóstico do painel, a API do projeto configurado reconheceu `giro_metrics`, mas respondeu `PGRST202` para `giro_metrics_overview`. O app local respondeu HTTP 200. A ativação remota do painel segue pendente.
+- 02/12/2026 — O painel ganhou tendências de atividade e saldo de seguidores, recorrência, comparação com período anterior e saúde editorial. O PGlite confirmou permissões de administrador, filtros, contagens únicas, histórico ausente, exclusão de publicações demonstrativas e duração até avaliação. TypeScript, 21 testes de interface e build Nitro passaram. O servidor local entregou os módulos dos gráficos.
+- 02/12/2026 — O CSV de métricas preservou filtros, acentos, campos com separadores e valores numéricos. O teste também confirmou que textos não viram fórmulas. TypeScript e 21 testes passaram. O Vite serviu o botão e o exportador na cópia local. O download com uma conta real segue pendente.
+- 02/12/2026 — O teste do editor confirmou o botão Trocar foto, a abertura do seletor, a prévia e o envio do recorte ao fluxo de salvamento. TypeScript e 20 testes de interface passaram. O Vite serviu o editor atualizado. A persistência com uma conta real segue pendente.
+- 02/12/2026 — O PGlite confirmou o acesso ao nome do autor por responsáveis autorizados, o bloqueio de notas de outro canal, o envio após a decisão e a entrega no histórico da conta autora. Os 19 testes de interface e o TypeScript passaram. A cópia local serviu a rota e o formulário atualizados.
+- 02/12/2026 — O PGlite confirmou que marcar uma ocorrência como lida afeta apenas o responsável que a abriu, mantém o relato pendente e recusa leituras fora do canal autorizado. Os 19 testes de interface e o TypeScript passaram. A cópia local serviu o estilo do aviso e manteve Métricas fora da navegação de visitantes.
+- 02/12/2026 — A API do Supabase respondeu `42501` às chamadas de visitante para `giro_topic_tags` e `giro_occurrence_summary`, confirmando que os endpoints são reconhecidos e exigem autenticação. A cópia local recebeu os arquivos de tags e administração, manteve o botão Urgência e passou no TypeScript.
+- 02/12/2026 — Verificado em PGlite o SQL de ativação conjunta de tags e ocorrências. As duas execuções criaram as funções e o bucket privado e registraram exatamente duas migrações. A aplicação no Supabase remoto continua pendente.
+- 02/12/2026 — A cópia local passou a servir o botão Urgência com a cor de destaque e a rota `/ocorrencias`. A tela de ocorrências informa quando o recurso ainda depende da configuração do Supabase.
+- 01/12/2026 — Ocorrências: 19 testes de interface, 14 cenários em PGlite, TypeScript e build Nitro aprovados. O banco descartável confirmou o isolamento por canal, a privacidade do arquivo até aprovação, a recusa e a publicação no canal escolhido com tags e destaque configuráveis.
+- 01/12/2026 — Liquid Glass: Vite entregou os estilos novos na cópia local, e o Chrome exibiu os cartões de notícias, o cabeçalho e a navegação flutuante em tema escuro. TypeScript, 17 testes de interface e build Nitro passaram.
+- 01/12/2026 — Tags e publicação: 17 testes de interface, 13 cenários em PGlite, TypeScript e build Nitro aprovados. No banco descartável, a nova migração foi reaplicada, publicações sem tags foram recusadas e o feed ordenou e paginou por interesses privados sem perder notícias dos canais seguidos.
 - 01/12/2026 — README centralizou os comandos para Windows e passou a apontar para este checklist.
 
 - 01/12/2026 — Atualizadas dependências usadas em execução e desenvolvimento, com lockfile gerado pelo Bun 1.4.5. A atualização incluiu Vite 8.4, Vitest 5, React 19.3, Recharts 3 e DayPicker 10. O TypeScript ficou em 6.0.3 porque o typescript-eslint ainda não aceita o 7. Os tipos do Node permaneceram na série 22, a mesma do runtime testado. O filtro de 24 horas do Bun adiou versões recém-publicadas de lucide-react e tailwind-merge.

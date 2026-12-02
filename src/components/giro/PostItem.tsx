@@ -2,6 +2,8 @@ import { Link } from "@tanstack/react-router";
 import { MapPin } from "lucide-react";
 import { timeAgo, type PostCard } from "@/lib/api";
 import { postImage } from "@/lib/images";
+import { occurrenceMediaPath } from "@/lib/occurrences";
+import { OccurrenceMedia } from "./OccurrenceMedia";
 import { ChannelAvatar, DemoBadge, Verified } from "./Brand";
 import { PostActions } from "./PostActions";
 import { FollowButton } from "./FollowButton";
@@ -14,8 +16,9 @@ export function PostItem({
   showFollow?: boolean | undefined;
 }) {
   const img = postImage(post.image_key);
+  const occurrencePath = occurrenceMediaPath(post.image_key);
   return (
-    <article className="relative border-b border-border px-4 py-3 transition-colors hover:bg-secondary/40">
+    <article className="glass-post relative mx-2 my-3 rounded-3xl border px-3 py-4 transition-colors motion-reduce:transition-none sm:mx-4 sm:px-4">
       <div className="flex gap-3">
         <Link
           to="/canal/$slug"
@@ -55,7 +58,7 @@ export function PostItem({
           <Link
             to="/noticia/$slug"
             params={{ slug: post.slug }}
-            className="mt-1 block after:absolute after:inset-0"
+            className="mt-1 block after:absolute after:inset-0 after:rounded-3xl"
           >
             <h2 className="text-[17px] font-bold leading-snug text-foreground">{post.title}</h2>
           </Link>
@@ -69,6 +72,11 @@ export function PostItem({
               height={720}
               className="mt-3 aspect-video w-full rounded-2xl border border-border object-cover"
             />
+          )}
+          {occurrencePath && (
+            <div className="relative z-10 mt-3">
+              <OccurrenceMedia path={occurrencePath} alt={post.image_alt ?? post.title} />
+            </div>
           )}
           {(post.tags.length > 0 || post.city) && (
             <div className="relative z-10 mt-2 flex flex-wrap gap-1.5 text-xs">
@@ -95,7 +103,10 @@ export function PostItem({
 
 export function PostSkeleton() {
   return (
-    <div className="flex gap-3 border-b border-border px-4 py-4" aria-hidden>
+    <div
+      className="glass-post mx-2 my-3 flex gap-3 rounded-3xl border px-3 py-4 sm:mx-4 sm:px-4"
+      aria-hidden
+    >
       <div className="h-10 w-10 animate-pulse rounded-full bg-muted" />
       <div className="flex-1 space-y-2">
         <div className="h-3 w-1/3 animate-pulse rounded bg-muted" />

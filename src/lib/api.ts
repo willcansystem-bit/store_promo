@@ -1,4 +1,5 @@
 import { supabase } from "@/lib/supabase";
+import { community } from "@/lib/community";
 import type { Database } from "@/integrations/supabase/types";
 
 export type Channel = Database["public"]["Tables"]["channels"]["Row"];
@@ -92,6 +93,18 @@ export async function fetchPosts(opts: {
   const { data, error } = await q;
   if (error) throw error;
   return data as unknown as Post[];
+}
+
+export type PersonalPostCard = PostCard & { match_count: number; latest_at: string };
+
+export function fetchPersonalPosts(cursor: string | null, limit = PAGE_SIZE) {
+  const [matches, publishedAt, id] = cursor?.split("|") ?? [];
+  return community<PersonalPostCard[]>("giro_personal_feed", {
+    p_limit: limit,
+    p_matches: matches === undefined ? null : Number(matches),
+    p_published_at: publishedAt ?? null,
+    p_id: id ?? null,
+  });
 }
 
 export async function fetchPost(slug: string): Promise<Post | null> {

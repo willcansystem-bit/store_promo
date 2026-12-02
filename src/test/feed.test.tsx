@@ -5,7 +5,12 @@ import type { ComponentType } from "react";
 const state = vi.hoisted(() => ({
   user: null as { id: string } | null,
   loading: false,
-  me: { data: { follows: new Set<string>() }, isPending: false, isError: false, refetch: vi.fn() },
+  me: {
+    data: { follows: new Set<string>(), profile: { interests: [] as string[] } },
+    isPending: false,
+    isError: false,
+    refetch: vi.fn(),
+  },
   tab: "ultimas" as "ultimas" | "para-voce",
 }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => state, useMyState: () => state.me }));
@@ -13,8 +18,20 @@ vi.mock("@/components/giro/AppShell", () => ({
   PageHeader: ({ children }: { children: React.ReactNode }) => <header>{children}</header>,
 }));
 vi.mock("@/components/giro/Feed", () => ({
-  Feed: ({ channelIds, showFollow }: { channelIds?: string[]; showFollow?: boolean }) => (
-    <div data-testid="feed" data-follow={String(!!showFollow)}>
+  Feed: ({
+    channelIds,
+    showFollow,
+    personalized,
+  }: {
+    channelIds?: string[];
+    showFollow?: boolean;
+    personalized?: boolean;
+  }) => (
+    <div
+      data-testid="feed"
+      data-follow={String(!!showFollow)}
+      data-personalized={String(!!personalized)}
+    >
       {channelIds?.join(",") ?? "todos"}
     </div>
   ),
@@ -37,6 +54,7 @@ beforeEach(() => {
   state.user = null;
   state.loading = false;
   state.me.data.follows = new Set();
+  state.me.data.profile.interests = [];
   state.me.isPending = false;
   state.me.isError = false;
   state.tab = "ultimas";
@@ -94,6 +112,15 @@ describe("Feed editorial", () => {
     view.rerender(<Home />);
     expect(screen.getByTestId("feed")).toHaveTextContent(/^politica$/);
   });
+  it("mostra o feed por tags mesmo sem seguir canais", () => {
+    state.user = { id: "leitor" };
+    state.tab = "para-voce";
+    state.me.data.profile.interests = ["Saúde"];
+    render(<Home />);
+    expect(screen.getByTestId("feed")).toHaveAttribute("data-personalized", "true");
+    expect(screen.queryByText("Escolher canais")).not.toBeInTheDocument();
+  });
+
   it("não apresenta vazio falso enquanto os canais carregam", () => {
     state.user = { id: "leitor" };
     state.tab = "para-voce";

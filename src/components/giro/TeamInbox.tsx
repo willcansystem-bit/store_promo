@@ -236,7 +236,11 @@ function Thread({
         ))}
       </ol>
       {items.length === 0 && !messages.isFetching && (
-        <p className="text-sm text-muted-foreground">Envie sua primeira mensagem para a equipe.</p>
+        <p className="text-sm text-muted-foreground">
+          {staff
+            ? "Nenhuma mensagem nesta conversa."
+            : "Envie sua primeira mensagem para a equipe."}
+        </p>
       )}
       <form
         className="space-y-3"
@@ -261,10 +265,12 @@ function Thread({
           </label>
         )}
         <p className="text-xs text-muted-foreground">
-          Esta conversa é privada e será respondida pela equipe Giro+.
+          {staff
+            ? "A resposta será enviada ao leitor desta conversa."
+            : "Esta conversa é privada e será respondida pela equipe Giro+."}
         </p>
         <textarea
-          aria-label="Mensagem para a equipe"
+          aria-label={staff ? "Resposta ao leitor" : "Mensagem para a equipe"}
           value={body}
           onChange={(event) => setBody(event.target.value)}
           maxLength={4000}
@@ -272,7 +278,7 @@ function Thread({
           className="w-full rounded-xl border bg-card p-3"
         />
         <Button disabled={send.isPending || !body.trim()}>
-          {send.isPending ? "Enviando…" : "Enviar mensagem"}
+          {send.isPending ? "Enviando…" : staff ? "Responder" : "Enviar mensagem"}
         </Button>
       </form>
     </section>

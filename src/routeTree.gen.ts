@@ -11,12 +11,16 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdministracaoRouteImport } from './routes/administracao'
+import { Route as AnunciosRouteImport } from './routes/anuncios'
 import { Route as CanaisRouteImport } from './routes/canais'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as ContatoRouteImport } from './routes/contato'
 import { Route as EntrarRouteImport } from './routes/entrar'
+import { Route as FuncoesRouteImport } from './routes/funcoes'
 import { Route as MetricasRouteImport } from './routes/metricas'
 import { Route as NotificacoesRouteImport } from './routes/notificacoes'
+import { Route as NovaPostagemRouteImport } from './routes/nova-postagem'
+import { Route as OcorrenciasRouteImport } from './routes/ocorrencias'
 import { Route as PerfilRouteImport } from './routes/perfil'
 import { Route as SalvosRouteImport } from './routes/salvos'
 import { Route as CanalSlugRouteImport } from './routes/canal.$slug'
@@ -31,6 +35,11 @@ const IndexRoute = IndexRouteImport.update({
 const AdministracaoRoute = AdministracaoRouteImport.update({
   id: '/administracao',
   path: '/administracao',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AnunciosRoute = AnunciosRouteImport.update({
+  id: '/anuncios',
+  path: '/anuncios',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CanaisRoute = CanaisRouteImport.update({
@@ -53,6 +62,11 @@ const EntrarRoute = EntrarRouteImport.update({
   path: '/entrar',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FuncoesRoute = FuncoesRouteImport.update({
+  id: '/funcoes',
+  path: '/funcoes',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MetricasRoute = MetricasRouteImport.update({
   id: '/metricas',
   path: '/metricas',
@@ -61,6 +75,16 @@ const MetricasRoute = MetricasRouteImport.update({
 const NotificacoesRoute = NotificacoesRouteImport.update({
   id: '/notificacoes',
   path: '/notificacoes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const NovaPostagemRoute = NovaPostagemRouteImport.update({
+  id: '/nova-postagem',
+  path: '/nova-postagem',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OcorrenciasRoute = OcorrenciasRouteImport.update({
+  id: '/ocorrencias',
+  path: '/ocorrencias',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PerfilRoute = PerfilRouteImport.update({
@@ -92,12 +116,16 @@ const NoticiaSlugRoute = NoticiaSlugRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/administracao': typeof AdministracaoRoute
+  '/anuncios': typeof AnunciosRoute
   '/canais': typeof CanaisRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/contato': typeof ContatoRoute
   '/entrar': typeof EntrarRoute
+  '/funcoes': typeof FuncoesRoute
   '/metricas': typeof MetricasRoute
   '/notificacoes': typeof NotificacoesRoute
+  '/nova-postagem': typeof NovaPostagemRoute
+  '/ocorrencias': typeof OcorrenciasRoute
   '/perfil': typeof PerfilRoute
   '/salvos': typeof SalvosRoute
   '/canal/$slug': typeof CanalSlugRoute
@@ -107,12 +135,16 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/administracao': typeof AdministracaoRoute
+  '/anuncios': typeof AnunciosRoute
   '/canais': typeof CanaisRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/contato': typeof ContatoRoute
   '/entrar': typeof EntrarRoute
+  '/funcoes': typeof FuncoesRoute
   '/metricas': typeof MetricasRoute
   '/notificacoes': typeof NotificacoesRoute
+  '/nova-postagem': typeof NovaPostagemRoute
+  '/ocorrencias': typeof OcorrenciasRoute
   '/perfil': typeof PerfilRoute
   '/salvos': typeof SalvosRoute
   '/canal/$slug': typeof CanalSlugRoute
@@ -123,12 +155,16 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/administracao': typeof AdministracaoRoute
+  '/anuncios': typeof AnunciosRoute
   '/canais': typeof CanaisRoute
   '/configuracoes': typeof ConfiguracoesRoute
   '/contato': typeof ContatoRoute
   '/entrar': typeof EntrarRoute
+  '/funcoes': typeof FuncoesRoute
   '/metricas': typeof MetricasRoute
   '/notificacoes': typeof NotificacoesRoute
+  '/nova-postagem': typeof NovaPostagemRoute
+  '/ocorrencias': typeof OcorrenciasRoute
   '/perfil': typeof PerfilRoute
   '/salvos': typeof SalvosRoute
   '/canal/$slug': typeof CanalSlugRoute
@@ -140,12 +176,16 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/administracao'
+    | '/anuncios'
     | '/canais'
     | '/configuracoes'
     | '/contato'
     | '/entrar'
+    | '/funcoes'
     | '/metricas'
     | '/notificacoes'
+    | '/nova-postagem'
+    | '/ocorrencias'
     | '/perfil'
     | '/salvos'
     | '/canal/$slug'
@@ -155,12 +195,16 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/administracao'
+    | '/anuncios'
     | '/canais'
     | '/configuracoes'
     | '/contato'
     | '/entrar'
+    | '/funcoes'
     | '/metricas'
     | '/notificacoes'
+    | '/nova-postagem'
+    | '/ocorrencias'
     | '/perfil'
     | '/salvos'
     | '/canal/$slug'
@@ -170,12 +214,16 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/administracao'
+    | '/anuncios'
     | '/canais'
     | '/configuracoes'
     | '/contato'
     | '/entrar'
+    | '/funcoes'
     | '/metricas'
     | '/notificacoes'
+    | '/nova-postagem'
+    | '/ocorrencias'
     | '/perfil'
     | '/salvos'
     | '/canal/$slug'
@@ -186,12 +234,16 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdministracaoRoute: typeof AdministracaoRoute
+  AnunciosRoute: typeof AnunciosRoute
   CanaisRoute: typeof CanaisRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
   ContatoRoute: typeof ContatoRoute
   EntrarRoute: typeof EntrarRoute
+  FuncoesRoute: typeof FuncoesRoute
   MetricasRoute: typeof MetricasRoute
   NotificacoesRoute: typeof NotificacoesRoute
+  NovaPostagemRoute: typeof NovaPostagemRoute
+  OcorrenciasRoute: typeof OcorrenciasRoute
   PerfilRoute: typeof PerfilRoute
   SalvosRoute: typeof SalvosRoute
   CanalSlugRoute: typeof CanalSlugRoute
@@ -213,6 +265,13 @@ declare module '@tanstack/react-router' {
       path: '/administracao'
       fullPath: '/administracao'
       preLoaderRoute: typeof AdministracaoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/anuncios': {
+      id: '/anuncios'
+      path: '/anuncios'
+      fullPath: '/anuncios'
+      preLoaderRoute: typeof AnunciosRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/canais': {
@@ -243,6 +302,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof EntrarRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/funcoes': {
+      id: '/funcoes'
+      path: '/funcoes'
+      fullPath: '/funcoes'
+      preLoaderRoute: typeof FuncoesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/metricas': {
       id: '/metricas'
       path: '/metricas'
@@ -255,6 +321,20 @@ declare module '@tanstack/react-router' {
       path: '/notificacoes'
       fullPath: '/notificacoes'
       preLoaderRoute: typeof NotificacoesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/nova-postagem': {
+      id: '/nova-postagem'
+      path: '/nova-postagem'
+      fullPath: '/nova-postagem'
+      preLoaderRoute: typeof NovaPostagemRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/ocorrencias': {
+      id: '/ocorrencias'
+      path: '/ocorrencias'
+      fullPath: '/ocorrencias'
+      preLoaderRoute: typeof OcorrenciasRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/perfil': {
@@ -298,12 +378,16 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdministracaoRoute: AdministracaoRoute,
+  AnunciosRoute: AnunciosRoute,
   CanaisRoute: CanaisRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
   ContatoRoute: ContatoRoute,
   EntrarRoute: EntrarRoute,
+  FuncoesRoute: FuncoesRoute,
   MetricasRoute: MetricasRoute,
   NotificacoesRoute: NotificacoesRoute,
+  NovaPostagemRoute: NovaPostagemRoute,
+  OcorrenciasRoute: OcorrenciasRoute,
   PerfilRoute: PerfilRoute,
   SalvosRoute: SalvosRoute,
   CanalSlugRoute: CanalSlugRoute,
