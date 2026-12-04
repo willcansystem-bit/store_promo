@@ -27,7 +27,7 @@ import { useNotifications } from "@/lib/notifications";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 const NAV = [
-  { to: "/", label: "Início", icon: Home },
+  { to: "/giro", label: "Início", icon: Home },
   { to: "/canais", label: "Canais", icon: LayoutGrid },
   { to: "/salvos", label: "Salvos", icon: Bookmark },
   { to: "/perfil", label: "Perfil", icon: User },
@@ -96,7 +96,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const roleQuery = useRoles();
   const nav = roleQuery.data?.admin ? ADMIN_NAV : NAV;
-  const publicPage = location.pathname === "/" || location.pathname === "/entrar";
+  const publicPage = location.pathname === "/giro" || location.pathname === "/entrar";
   useEffect(() => {
     if (!loading && !user && !publicPage) {
       navigate({ to: "/entrar" });
@@ -134,7 +134,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Link
             key={to}
             to={to}
-            activeOptions={{ exact: to === "/", includeSearch: false }}
+            activeOptions={{ exact: to === "/giro", includeSearch: false }}
             className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full border border-transparent px-1 text-xs text-muted-foreground hover:bg-card/50 hover:text-foreground data-[status=active]:border-primary/30 data-[status=active]:bg-primary/12 data-[status=active]:text-foreground"
           >
             <Icon className="size-5" aria-hidden="true" />

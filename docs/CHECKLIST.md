@@ -1,4 +1,40 @@
-# Checklist do Giro+
+# Checklist do StorePromo
+
+## Marketplace de lojas locais
+
+Manter a aparência de app do Giro+ no StorePromo com o tema compartilhado, os cartões translúcidos e a navegação inferior.
+
+- [x] Aplicar o visual do Giro+ à vitrine, à lista de lojas e à área do lojista. Em 04/12/2026, TypeScript, build e 37 testes de interface passaram. O preview respondeu HTTP 200 nas quatro telas e serviu o CSS. O navegador integrado do VS Code exibiu a vitrine e os atalhos Início, Lojas e Lojista.
+- [ ] Conferir o novo visual em um celular físico.
+- [x] Preparar a primeira versão do StorePromo para o GitHub. Em 04/12/2026, a cópia do índice sem configurações locais passou na instalação pelo lockfile, no TypeScript, no build, em 38 testes de interface e em 20 testes de banco.
+
+- [x] Definir a proposta do marketplace e as regras iniciais de catálogo, checkout, entrega, retirada, promoções e comissão. Em 04/12/2026, a proposta foi revisada com base na estrutura atual de React, TanStack Start e Supabase e na documentação oficial de split dos provedores.
+- [x] Disponibilizar a vitrine demonstrativa localmente na raiz, com busca, filtros de retirada e entrega e perfil público compartilhável. Em 04/12/2026, o preview local respondeu HTTP 200 nas rotas da vitrine, da loja e de `/vender` e entregou a imagem WebP. Os testes de interface conferiram busca, filtros combinados e a lista de produtos de cada loja.
+- [x] Implementar a primeira versão do cadastro da loja e do catálogo de lojista, com link de acesso por e-mail, foto, descrição, preço, estoque e publicação. O banco descartável verificou cadastros pendentes, publicação, visibilidade de visitantes, isolamento entre contas e políticas de upload. O aplicativo anterior continua disponível em `/giro`. O TypeScript, o build de produção, 36 testes de interface e 20 testes de banco passaram.
+- [x] Separar comprador (`/`, `/lojas`, `/conta`), lojista (`/vender`) e administração (`/admin`), com navegações próprias e o tema do Giro+. Em 04/12/2026, o preview verificou as rotas e a navegação. Os 38 testes de interface passaram.
+- [x] Implementar aprovação, suspensão e reativação de lojas no painel administrativo, com registro da decisão. O PostgreSQL descartável confirmou que visitantes, compradores e lojistas comuns não podem revisar cadastros e que a suspensão remove a loja e os produtos da vitrine. A suíte de banco passou com 20 testes.
+- [ ] Autorizar a conta administrativa indicada pelo responsável. Em 04/12/2026, o SQL local de autorização foi validado no PostgreSQL descartável para conta confirmada e reexecução sem duplicação. O endereço indicado foi identificado como `ktpdyrzndjirifynfsep.supabase.co`. A API respondeu HTTP 401 sem credenciais e a conta conectada à CLI não tem permissão para vincular o projeto. O vínculo aguarda acesso de uma conta autorizada.
+- [x] Configurar a conexão pública de homologação em `.env.local`. Em 04/12/2026, a chave do StorePromo retornou HTTP 200 em Auth com o provedor de e-mail habilitado. As consultas da vitrine retornaram `PGRST205` e a verificação administrativa retornou `PGRST202`. O preview demonstrativo continua disponível enquanto o esquema remoto aguarda acesso administrativo.
+- [ ] Aplicar as migrações do catálogo e da administração em um Supabase separado, autorizar a conta administrativa e homologar comprador, administrador e dois lojistas. Conferir links por e-mail, revisão pelo painel do StorePromo, upload HTTP e publicação em outra sessão.
+- [ ] Preparar o ambiente de desenvolvimento do StorePromo com Supabase separado para homologação. Preservar o histórico do Git e as migrações do Giro+. Usar novas migrações e políticas de acesso por loja.
+- [ ] Criar cadastro, aprovação e página pública da loja, com endereço, horários e modalidades de atendimento. Verificar que uma loja só consegue editar os próprios dados e que a cobrança exige um recebedor aprovado.
+- [ ] Criar catálogo com fotos, descrição, preço, variantes e estoque. Adicionar busca, filtros de retirada e entrega e página compartilhável da loja.
+- [ ] Implementar carrinho de uma loja por pedido, reserva de estoque com expiração, cupom com validade e limite de uso e cálculo do total no servidor. Começar com um cupom por pedido, financiado pela loja, sem acúmulo com outros cupons.
+- [ ] Implementar retirada gratuita com prazo, aviso de disponibilidade e código de retirada. Oferecer entrega pela loja com área atendida, taxa e prazo exibidos antes do pagamento.
+- [ ] Comparar Mercado Pago, Asaas e Pagar.me e homologar um provedor. Confirmar cadastro do recebedor, Pix e cartão, comissão por loja, custo por meio, prazo do repasse, estorno, contestação e conciliação.
+- [ ] Implementar checkout hospedado e split no provedor. Calcular a comissão em centavos sobre o subtotal dos produtos após cupom da loja, sem frete. Usar uma taxa padrão com ajuste por loja e guardar a regra e os valores no pedido. Confirmar pagamento via webhook autenticado com processamento idempotente.
+- [ ] Criar extratos da loja e da plataforma com venda bruta, desconto, frete, taxa do provedor, comissão, valor líquido e ajustes. Conferir os totais com o provedor e testar Pix expirado, confirmação atrasada ou duplicada, cartão recusado, estorno integral e parcial e contestação.
+- [ ] Criar painel administrativo para aprovar lojas, moderar produtos e publicar anúncios e promoções programados. Identificar destaques patrocinados e medir pedidos atribuídos às campanhas.
+- [ ] Homologar suporte, cancelamento, devolução e privacidade antes da abertura ao público. Testar estoque concorrente e ao menos um pedido completo de retirada e outro de entrega, do checkout à conciliação.
+- [ ] Rodar piloto em uma região com lojas que já mantenham estoque atualizado. Acompanhar pedidos concluídos por loja, conversão, cancelamentos por estoque, cumprimento do prazo, recompra em 30 dias e margem por pedido.
+
+### Referências de pagamento
+
+- [Mercado Pago: split 1:1](https://www.mercadopago.com.br/developers/pt/docs/split-payments/split-1-1/integration-configuration/integrate-marketplace)
+- [Asaas: checkout com split](https://docs.asaas.com/docs/checkout-com-split-de-pagamento)
+- [Pagar.me: recebedores](https://docs.pagar.me/reference/recebedores-1) e [regras de split](https://docs.pagar.me/reference/split-1)
+
+# Histórico do Giro+
 
 Atualize este arquivo na mesma alteração que concluir uma tarefa. Marque `[x]` depois de verificar o resultado e registre a data e a evidência nas verificações. Para tarefas pendentes, registre o bloqueio junto do item quando houver. Use o ambiente associado à tarefa ao registrar o resultado.
 

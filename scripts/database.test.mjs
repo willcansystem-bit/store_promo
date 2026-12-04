@@ -923,3 +923,160 @@ test("Giro+ — migração e isolamento no PostgreSQL", async (context) => {
     await database.close();
   }
 });
+
+test("StorePromo protege cadastros, produtos e pastas das lojas", async () => {
+  const db = new PGlite();
+  const owner = "11111111-1111-4111-8111-111111111111";
+  const other = "22222222-2222-4222-8222-222222222222";
+  const operator = "55555555-5555-4555-8555-555555555555";
+  const identity = async (id, role = "authenticated") => {
+    await db.exec("reset role");
+    await db.query("select set_config('request.jwt.claim.sub', $1, false)", [id]);
+    await db.exec(`set role ${role}`);
+  };
+  try {
+    await db.exec(`
+      create role anon; create role authenticated;
+      create schema auth; create schema storage;
+      create table auth.users (id uuid primary key);
+      create function auth.uid() returns uuid language sql stable as
+        $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+      create table storage.buckets (id text primary key, name text, public boolean,
+        file_size_limit bigint, allowed_mime_types text[]);
+      create table storage.objects (bucket_id text, name text);
+      alter table storage.objects enable row level security;
+      grant usage on schema auth, storage, public to anon, authenticated;
+      grant select, insert, delete on storage.objects to authenticated;
+    `);
+    await db.exec(
+      await readFile(
+        new URL("../supabase/migrations/202612040001_storepromo_catalog.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    await db.exec(
+      await readFile(
+        new URL("../supabase/migrations/202612040002_storepromo_admin.sql", import.meta.url),
+        "utf8",
+      ),
+    );
+    await db.query("insert into auth.users values ($1), ($2), ($3)", [owner, other, operator]);
+    await db.query("insert into public.storepromo_admins (user_id) values ($1)", [operator]);
+    const review = (id, expected, status) =>
+      db.query("select public.storepromo_review_store($1, $2, $3)", [id, expected, status]);
+    const register =
+      "insert into public.storepromo_stores (owner_id, slug, name, description, neighborhood) values ($1, 'minha-loja', 'Minha Loja', 'Produtos locais', 'Centro') returning id, status";
+    await identity(other);
+    await assert.rejects(db.query(register, [owner]), { code: "42501" });
+    await identity(owner);
+    const {
+      rows: [store],
+    } = await db.query(register, [owner]);
+    assert.equal(store.status, "pending");
+    await assert.rejects(db.query("update public.storepromo_stores set status = 'approved'"), {
+      code: "42501",
+    });
+    const path = `${store.id}/a15a1f23-1d94-4ed9-83c4-648c57e05cf6.webp`;
+    const upload = "insert into storage.objects values ('storepromo-product-photos', $1)";
+    const create =
+      "insert into public.storepromo_products (store_id, name, description, price_cents, stock, image_path) values ($1, 'Café', 'Café local', 1900, 3, $2) returning id, active";
+    await db.query(upload, [path]);
+    const {
+      rows: [product],
+    } = await db.query(create, [store.id, path]);
+    assert.equal(product.active, false);
+    assert.equal(
+      (await db.query("delete from storage.objects where name = $1 returning name", [path])).rows
+        .length,
+      0,
+    );
+    await identity(other);
+    assert.equal((await db.query("select id from public.storepromo_my_store()")).rows.length, 0);
+    await assert.rejects(db.query(create, [store.id, path]), { code: "42501" });
+    await assert.rejects(db.query(upload, [path]), { code: "42501" });
+    assert.equal(
+      (
+        await db.query(
+          "update public.storepromo_products set active=true where id=$1 returning id",
+          [product.id],
+        )
+      ).rows.length,
+      0,
+    );
+    assert.equal(
+      (
+        await db.query(
+          "update public.storepromo_stores set name='Outra loja' where id=$1 returning id",
+          [store.id],
+        )
+      ).rows.length,
+      0,
+    );
+    await identity(owner);
+    assert.equal(
+      (await db.query("select id from public.storepromo_my_store()")).rows[0].id,
+      store.id,
+    );
+    await db.query("update public.storepromo_products set active=true where id=$1", [product.id]);
+    await identity("", "anon");
+    assert.equal((await db.query("select id from public.storepromo_stores")).rows.length, 0);
+    assert.equal((await db.query("select id from public.storepromo_products")).rows.length, 0);
+    await assert.rejects(db.query("select owner_id from public.storepromo_stores"), {
+      code: "42501",
+    });
+    const queue = "select id, status from public.storepromo_admin_stores()";
+    await assert.rejects(db.query(queue), { code: "42501" });
+    await identity(other);
+    assert.equal(
+      (await db.query("select public.storepromo_is_admin() as value")).rows[0].value,
+      false,
+    );
+    await assert.rejects(db.query(queue), { code: "42501" });
+    await assert.rejects(db.query("insert into public.storepromo_admins values ($1)", [other]), {
+      code: "42501",
+    });
+    await identity(owner);
+    await assert.rejects(review(store.id, "pending", "approved"), { code: "42501" });
+    await identity(operator);
+    assert.equal(
+      (await db.query("select public.storepromo_is_admin() as value")).rows[0].value,
+      true,
+    );
+    assert.deepEqual((await db.query(queue)).rows, [{ id: store.id, status: "pending" }]);
+    await assert.rejects(review(store.id, "pending", "pending"), { code: "22023" });
+    await review(store.id, "pending", "approved");
+    await assert.rejects(review(store.id, "pending", "approved"), { code: "40001" });
+    assert.deepEqual((await db.query(queue)).rows, [{ id: store.id, status: "approved" }]);
+    await review(store.id, "approved", "suspended");
+    await identity("", "anon");
+    assert.equal((await db.query("select id from public.storepromo_stores")).rows.length, 0);
+    assert.equal((await db.query("select id from public.storepromo_products")).rows.length, 0);
+    await identity(operator);
+    await review(store.id, "suspended", "approved");
+    await assert.rejects(db.query("select * from public.storepromo_store_reviews"), {
+      code: "42501",
+    });
+    await db.exec("reset role");
+    assert.equal(
+      (
+        await db.query(
+          "select count(*)::int as value from public.storepromo_store_reviews where admin_id = $1",
+          [operator],
+        )
+      ).rows[0].value,
+      3,
+    );
+    await identity("", "anon");
+    assert.equal((await db.query("select id from public.storepromo_stores")).rows[0].id, store.id);
+    assert.equal(
+      (await db.query("select id from public.storepromo_products")).rows[0].id,
+      product.id,
+    );
+    await identity(owner);
+    await db.query("update public.storepromo_products set active=false where id=$1", [product.id]);
+    await identity("", "anon");
+    assert.equal((await db.query("select id from public.storepromo_products")).rows.length, 0);
+  } finally {
+    await db.close();
+  }
+});

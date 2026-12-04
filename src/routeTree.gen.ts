@@ -10,26 +10,37 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdminRouteImport } from './routes/admin'
 import { Route as AdministracaoRouteImport } from './routes/administracao'
 import { Route as AnunciosRouteImport } from './routes/anuncios'
 import { Route as CanaisRouteImport } from './routes/canais'
 import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
+import { Route as ContaRouteImport } from './routes/conta'
 import { Route as ContatoRouteImport } from './routes/contato'
 import { Route as EntrarRouteImport } from './routes/entrar'
 import { Route as FuncoesRouteImport } from './routes/funcoes'
+import { Route as GiroRouteImport } from './routes/giro'
 import { Route as MetricasRouteImport } from './routes/metricas'
 import { Route as NotificacoesRouteImport } from './routes/notificacoes'
 import { Route as NovaPostagemRouteImport } from './routes/nova-postagem'
 import { Route as OcorrenciasRouteImport } from './routes/ocorrencias'
 import { Route as PerfilRouteImport } from './routes/perfil'
 import { Route as SalvosRouteImport } from './routes/salvos'
+import { Route as VenderRouteImport } from './routes/vender'
 import { Route as CanalSlugRouteImport } from './routes/canal.$slug'
 import { Route as LeitorUsernameRouteImport } from './routes/leitor.$username'
+import { Route as LojasIndexRouteImport } from './routes/lojas.index'
+import { Route as LojasSlugRouteImport } from './routes/lojas.$slug'
 import { Route as NoticiaSlugRouteImport } from './routes/noticia.$slug'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AdministracaoRoute = AdministracaoRouteImport.update({
@@ -52,6 +63,11 @@ const ConfiguracoesRoute = ConfiguracoesRouteImport.update({
   path: '/configuracoes',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ContaRoute = ContaRouteImport.update({
+  id: '/conta',
+  path: '/conta',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ContatoRoute = ContatoRouteImport.update({
   id: '/contato',
   path: '/contato',
@@ -65,6 +81,11 @@ const EntrarRoute = EntrarRouteImport.update({
 const FuncoesRoute = FuncoesRouteImport.update({
   id: '/funcoes',
   path: '/funcoes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GiroRoute = GiroRouteImport.update({
+  id: '/giro',
+  path: '/giro',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MetricasRoute = MetricasRouteImport.update({
@@ -97,6 +118,11 @@ const SalvosRoute = SalvosRouteImport.update({
   path: '/salvos',
   getParentRoute: () => rootRouteImport,
 } as any)
+const VenderRoute = VenderRouteImport.update({
+  id: '/vender',
+  path: '/vender',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const CanalSlugRoute = CanalSlugRouteImport.update({
   id: '/canal/$slug',
   path: '/canal/$slug',
@@ -107,6 +133,16 @@ const LeitorUsernameRoute = LeitorUsernameRouteImport.update({
   path: '/leitor/$username',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LojasIndexRoute = LojasIndexRouteImport.update({
+  id: '/lojas/',
+  path: '/lojas/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LojasSlugRoute = LojasSlugRouteImport.update({
+  id: '/lojas/$slug',
+  path: '/lojas/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const NoticiaSlugRoute = NoticiaSlugRouteImport.update({
   id: '/noticia/$slug',
   path: '/noticia/$slug',
@@ -115,140 +151,182 @@ const NoticiaSlugRoute = NoticiaSlugRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/administracao': typeof AdministracaoRoute
   '/anuncios': typeof AnunciosRoute
   '/canais': typeof CanaisRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/conta': typeof ContaRoute
   '/contato': typeof ContatoRoute
   '/entrar': typeof EntrarRoute
   '/funcoes': typeof FuncoesRoute
+  '/giro': typeof GiroRoute
   '/metricas': typeof MetricasRoute
   '/notificacoes': typeof NotificacoesRoute
   '/nova-postagem': typeof NovaPostagemRoute
   '/ocorrencias': typeof OcorrenciasRoute
   '/perfil': typeof PerfilRoute
   '/salvos': typeof SalvosRoute
+  '/vender': typeof VenderRoute
   '/canal/$slug': typeof CanalSlugRoute
   '/leitor/$username': typeof LeitorUsernameRoute
+  '/lojas/$slug': typeof LojasSlugRoute
   '/noticia/$slug': typeof NoticiaSlugRoute
+  '/lojas/': typeof LojasIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/administracao': typeof AdministracaoRoute
   '/anuncios': typeof AnunciosRoute
   '/canais': typeof CanaisRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/conta': typeof ContaRoute
   '/contato': typeof ContatoRoute
   '/entrar': typeof EntrarRoute
   '/funcoes': typeof FuncoesRoute
+  '/giro': typeof GiroRoute
   '/metricas': typeof MetricasRoute
   '/notificacoes': typeof NotificacoesRoute
   '/nova-postagem': typeof NovaPostagemRoute
   '/ocorrencias': typeof OcorrenciasRoute
   '/perfil': typeof PerfilRoute
   '/salvos': typeof SalvosRoute
+  '/vender': typeof VenderRoute
   '/canal/$slug': typeof CanalSlugRoute
   '/leitor/$username': typeof LeitorUsernameRoute
+  '/lojas/$slug': typeof LojasSlugRoute
   '/noticia/$slug': typeof NoticiaSlugRoute
+  '/lojas': typeof LojasIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
   '/administracao': typeof AdministracaoRoute
   '/anuncios': typeof AnunciosRoute
   '/canais': typeof CanaisRoute
   '/configuracoes': typeof ConfiguracoesRoute
+  '/conta': typeof ContaRoute
   '/contato': typeof ContatoRoute
   '/entrar': typeof EntrarRoute
   '/funcoes': typeof FuncoesRoute
+  '/giro': typeof GiroRoute
   '/metricas': typeof MetricasRoute
   '/notificacoes': typeof NotificacoesRoute
   '/nova-postagem': typeof NovaPostagemRoute
   '/ocorrencias': typeof OcorrenciasRoute
   '/perfil': typeof PerfilRoute
   '/salvos': typeof SalvosRoute
+  '/vender': typeof VenderRoute
   '/canal/$slug': typeof CanalSlugRoute
   '/leitor/$username': typeof LeitorUsernameRoute
+  '/lojas/$slug': typeof LojasSlugRoute
   '/noticia/$slug': typeof NoticiaSlugRoute
+  '/lojas/': typeof LojasIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/admin'
     | '/administracao'
     | '/anuncios'
     | '/canais'
     | '/configuracoes'
+    | '/conta'
     | '/contato'
     | '/entrar'
     | '/funcoes'
+    | '/giro'
     | '/metricas'
     | '/notificacoes'
     | '/nova-postagem'
     | '/ocorrencias'
     | '/perfil'
     | '/salvos'
+    | '/vender'
     | '/canal/$slug'
     | '/leitor/$username'
+    | '/lojas/$slug'
     | '/noticia/$slug'
+    | '/lojas/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/admin'
     | '/administracao'
     | '/anuncios'
     | '/canais'
     | '/configuracoes'
+    | '/conta'
     | '/contato'
     | '/entrar'
     | '/funcoes'
+    | '/giro'
     | '/metricas'
     | '/notificacoes'
     | '/nova-postagem'
     | '/ocorrencias'
     | '/perfil'
     | '/salvos'
+    | '/vender'
     | '/canal/$slug'
     | '/leitor/$username'
+    | '/lojas/$slug'
     | '/noticia/$slug'
+    | '/lojas'
   id:
     | '__root__'
     | '/'
+    | '/admin'
     | '/administracao'
     | '/anuncios'
     | '/canais'
     | '/configuracoes'
+    | '/conta'
     | '/contato'
     | '/entrar'
     | '/funcoes'
+    | '/giro'
     | '/metricas'
     | '/notificacoes'
     | '/nova-postagem'
     | '/ocorrencias'
     | '/perfil'
     | '/salvos'
+    | '/vender'
     | '/canal/$slug'
     | '/leitor/$username'
+    | '/lojas/$slug'
     | '/noticia/$slug'
+    | '/lojas/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdminRoute: typeof AdminRoute
   AdministracaoRoute: typeof AdministracaoRoute
   AnunciosRoute: typeof AnunciosRoute
   CanaisRoute: typeof CanaisRoute
   ConfiguracoesRoute: typeof ConfiguracoesRoute
+  ContaRoute: typeof ContaRoute
   ContatoRoute: typeof ContatoRoute
   EntrarRoute: typeof EntrarRoute
   FuncoesRoute: typeof FuncoesRoute
+  GiroRoute: typeof GiroRoute
   MetricasRoute: typeof MetricasRoute
   NotificacoesRoute: typeof NotificacoesRoute
   NovaPostagemRoute: typeof NovaPostagemRoute
   OcorrenciasRoute: typeof OcorrenciasRoute
   PerfilRoute: typeof PerfilRoute
   SalvosRoute: typeof SalvosRoute
+  VenderRoute: typeof VenderRoute
   CanalSlugRoute: typeof CanalSlugRoute
   LeitorUsernameRoute: typeof LeitorUsernameRoute
+  LojasSlugRoute: typeof LojasSlugRoute
   NoticiaSlugRoute: typeof NoticiaSlugRoute
+  LojasIndexRoute: typeof LojasIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -258,6 +336,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/administracao': {
@@ -288,6 +373,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConfiguracoesRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/conta': {
+      id: '/conta'
+      path: '/conta'
+      fullPath: '/conta'
+      preLoaderRoute: typeof ContaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/contato': {
       id: '/contato'
       path: '/contato'
@@ -307,6 +399,13 @@ declare module '@tanstack/react-router' {
       path: '/funcoes'
       fullPath: '/funcoes'
       preLoaderRoute: typeof FuncoesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/giro': {
+      id: '/giro'
+      path: '/giro'
+      fullPath: '/giro'
+      preLoaderRoute: typeof GiroRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/metricas': {
@@ -351,6 +450,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SalvosRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/vender': {
+      id: '/vender'
+      path: '/vender'
+      fullPath: '/vender'
+      preLoaderRoute: typeof VenderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/canal/$slug': {
       id: '/canal/$slug'
       path: '/canal/$slug'
@@ -365,6 +471,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LeitorUsernameRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lojas/': {
+      id: '/lojas/'
+      path: '/lojas'
+      fullPath: '/lojas/'
+      preLoaderRoute: typeof LojasIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/lojas/$slug': {
+      id: '/lojas/$slug'
+      path: '/lojas/$slug'
+      fullPath: '/lojas/$slug'
+      preLoaderRoute: typeof LojasSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/noticia/$slug': {
       id: '/noticia/$slug'
       path: '/noticia/$slug'
@@ -377,22 +497,28 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdminRoute: AdminRoute,
   AdministracaoRoute: AdministracaoRoute,
   AnunciosRoute: AnunciosRoute,
   CanaisRoute: CanaisRoute,
   ConfiguracoesRoute: ConfiguracoesRoute,
+  ContaRoute: ContaRoute,
   ContatoRoute: ContatoRoute,
   EntrarRoute: EntrarRoute,
   FuncoesRoute: FuncoesRoute,
+  GiroRoute: GiroRoute,
   MetricasRoute: MetricasRoute,
   NotificacoesRoute: NotificacoesRoute,
   NovaPostagemRoute: NovaPostagemRoute,
   OcorrenciasRoute: OcorrenciasRoute,
   PerfilRoute: PerfilRoute,
   SalvosRoute: SalvosRoute,
+  VenderRoute: VenderRoute,
   CanalSlugRoute: CanalSlugRoute,
   LeitorUsernameRoute: LeitorUsernameRoute,
+  LojasSlugRoute: LojasSlugRoute,
   NoticiaSlugRoute: NoticiaSlugRoute,
+  LojasIndexRoute: LojasIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

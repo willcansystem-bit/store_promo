@@ -5,7 +5,7 @@ import type { Channel } from "@/lib/api";
 export function Logo({ compact = false }: { compact?: boolean }) {
   return (
     <Link
-      to="/"
+      to="/giro"
       aria-label="Giro+ — início"
       className="inline-flex items-baseline font-black tracking-tight"
     >

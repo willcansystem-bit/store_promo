@@ -76,7 +76,7 @@ function Login() {
       );
     }
     void cache.invalidateQueries({ queryKey: ["me"] });
-    await navigate({ to: "/", search: { tab: "ultimas" }, replace: true });
+    await navigate({ to: "/giro", search: { tab: "ultimas" }, replace: true });
   }, [cache, navigate]);
 
   useEffect(() => {

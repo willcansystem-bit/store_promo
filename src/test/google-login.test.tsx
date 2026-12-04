@@ -95,7 +95,7 @@ describe("Entrada somente com Google", () => {
   it("conclui o seguir pendente e abre Últimas mesmo com outra aba salva", async () => {
     state.auth.user = { id: "reader" };
     sessionStorage.setItem("giro:follow", "channel-health");
-    sessionStorage.setItem("giro:next", "/?tab=para-voce");
+    sessionStorage.setItem("giro:next", "/giro?tab=para-voce");
     renderLogin();
     await waitFor(() =>
       expect(state.upsert).toHaveBeenCalledWith(
@@ -105,7 +105,7 @@ describe("Entrada somente com Google", () => {
     );
     await waitFor(() =>
       expect(state.navigate).toHaveBeenCalledWith({
-        to: "/",
+        to: "/giro",
         search: { tab: "ultimas" },
         replace: true,
       }),
@@ -118,7 +118,7 @@ describe("Entrada somente com Google", () => {
     renderLogin();
     await waitFor(() =>
       expect(state.navigate).toHaveBeenCalledWith({
-        to: "/",
+        to: "/giro",
         search: { tab: "ultimas" },
         replace: true,
       }),
@@ -134,7 +134,7 @@ describe("Entrada somente com Google", () => {
     renderLogin();
     await waitFor(() =>
       expect(state.navigate).toHaveBeenCalledWith({
-        to: "/",
+        to: "/giro",
         search: { tab: "ultimas" },
         replace: true,
       }),

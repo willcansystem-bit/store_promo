@@ -4,6 +4,7 @@ import {
   Link,
   createRootRouteWithContext,
   useRouter,
+  useLocation,
   HeadContent,
   Scripts,
   type ErrorComponentProps,
@@ -11,6 +12,7 @@ import {
 import type { ReactNode } from "react";
 
 import appCss from "../styles.css?url";
+import marketCss from "../components/storepromo/market.css?url";
 import { supabaseConfigured } from "@/lib/supabase";
 import { AuthProvider } from "@/hooks/useAuth";
 import { AppShell } from "@/components/giro/AppShell";
@@ -78,11 +80,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Giro+ — notícias com conversa" },
+      { title: "StorePromo — lojas locais" },
       {
         name: "description",
-        content:
-          "Giro+: notícias por subcanais editoriais, com timeline, comentários e comunidade.",
+        content: "Descubra produtos de lojas locais com retirada na loja ou entrega.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
@@ -93,7 +94,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "stylesheet", href: marketCss },
+      { rel: "icon", href: "/storepromo/favicon.svg", type: "image/svg+xml" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
@@ -125,6 +127,23 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const pathname = useLocation({
+    select: (location) => location.pathname.replace(/\/$/, "") || "/",
+  });
+  if (
+    pathname === "/" ||
+    pathname === "/vender" ||
+    pathname === "/conta" ||
+    pathname === "/admin" ||
+    pathname === "/lojas" ||
+    pathname.startsWith("/lojas/")
+  ) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <Outlet />
+      </QueryClientProvider>
+    );
+  }
   if (!supabaseConfigured) {
     return (
       <main className="flex min-h-screen items-center justify-center px-4">

@@ -1,3 +1,41 @@
+# StorePromo
+
+O StorePromo é um marketplace de lojas locais.
+
+- Compradores acessam a vitrine em `/`, a lista em `/lojas` e a conta em `/conta`.
+- Lojistas gerenciam a loja e os produtos em `/vender`.
+- Administradores revisam cadastros em `/admin`.
+- A interface editorial anterior continua em `/giro`.
+
+## Rodar o StorePromo no Windows
+
+No PowerShell, abra este diretório e rode os comandos abaixo. Em uma pasta de rede com erro de instalação, copie o projeto para um diretório local e execute os mesmos comandos na cópia.
+
+```powershell
+npm.cmd exec --yes --package=bun@1.4.5 -- bun install --frozen-lockfile
+npm.cmd exec --yes --package=bun@1.4.5 -- bun run dev --host 127.0.0.1 --port 5186 --strictPort
+```
+
+Abra [http://127.0.0.1:5186/](http://127.0.0.1:5186/). Sem as variáveis do StorePromo, o app exibe lojas e produtos demonstrativos.
+
+## Homologar cadastro e catálogo
+
+1. Em um projeto Supabase separado para o StorePromo, execute a [migração do catálogo](supabase/migrations/202612040001_storepromo_catalog.sql) no SQL Editor. Em seguida, execute a [migração administrativa](supabase/migrations/202612040002_storepromo_admin.sql).
+2. Em `.env.local`, configure `VITE_STOREPROMO_SUPABASE_URL` e `VITE_STOREPROMO_SUPABASE_PUBLISHABLE_KEY` com a URL e a chave pública do projeto. Use a chave com prefixo `sb_publishable_`. Reinicie o Vite.
+3. No Supabase Auth, habilite o acesso por e-mail e adicione em **Redirect URLs** os endereços locais de `/conta`, `/vender` e `/admin`, todos com a base `http://127.0.0.1:5186`. Use o mesmo endereço ao abrir o app e abra o e-mail de acesso no mesmo navegador.
+4. Crie ou convide a conta administrativa no Supabase Auth e autorize-a pelo SQL Editor com o comando abaixo. A área `/admin` envia link de acesso a contas existentes. O painel só abre para contas autorizadas.
+5. Cadastre uma loja em `/vender` e revise o cadastro em `/admin`. Na área do lojista, adicione a foto e os dados do produto e use **Publicar**.
+6. Abra a vitrine em outra sessão e confira se os produtos aparecem. Teste que comprador e lojista sem autorização recebem acesso negado em `/admin`.
+
+No SQL Editor, troque o e-mail de exemplo pelo da conta administrativa existente. Se nenhuma linha for retornada, confira o e-mail ou verifique se a conta já está autorizada.
+
+```sql
+insert into public.storepromo_admins (user_id)
+select id from auth.users where lower(email) = lower('admin@exemplo.com')
+on conflict (user_id) do nothing
+returning user_id;
+```
+
 # Giro+
 
 Plataforma editorial com canais oficiais, timeline de notícias e participação dos leitores.

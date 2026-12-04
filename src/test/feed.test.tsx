@@ -47,7 +47,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
     ),
   };
 });
-import { Route } from "@/routes/index";
+import { Route } from "@/routes/giro";
 const Home = Route.options.component as ComponentType;
 
 beforeEach(() => {
