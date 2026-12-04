@@ -5,6 +5,15 @@ import {
   ArrowLeft,
   Clock3,
   ArrowUpRight,
+  House,
+  LayoutGrid,
+  Map as MapIcon,
+  Shapes,
+  Sparkles,
+  Tag,
+  Ticket,
+  Utensils,
+  Wrench,
   MapPin,
   Package,
   Search,
@@ -16,6 +25,8 @@ import { MarketFrame } from "./MarketFrame";
 import { getDemoCatalog, useDemoStores } from "@/lib/storepromo-demo";
 import { brl, demo, readCatalog, searchKey, storeRegion } from "@/lib/storepromo";
 import type { Product, Store } from "@/lib/storepromo";
+import { getProductOffer, productCategories } from "@/lib/storepromo-offers";
+import type { ProductCategory } from "@/lib/storepromo-offers";
 
 const filters = [
   { value: "all", label: "Todos os produtos" },
@@ -24,6 +35,18 @@ const filters = [
 ] as const;
 
 type Filter = (typeof filters)[number]["value"];
+
+const categoryIcons = {
+  gastronomia: Utensils,
+  casa: House,
+  turismo: MapIcon,
+  experiencias: Ticket,
+  beleza: Sparkles,
+  servicos: Wrench,
+  outros: Shapes,
+};
+
+const categoryOptions = Object.keys(productCategories) as ProductCategory[];
 
 function isCatalogSchemaMissing(error: unknown) {
   return (
@@ -62,24 +85,43 @@ function useCatalog() {
 export function Marketplace({ storeSlug }: { storeSlug?: string }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [category, setCategory] = useState<ProductCategory | null>(null);
+  const [offersOnly, setOffersOnly] = useState(false);
   const catalog = useCatalog();
   const store = catalog.data?.stores.find((item) => item.slug === storeSlug);
   const stores = new Map(catalog.data?.stores.map((item) => [item.id, item]));
   const term = searchKey(search);
-  const entries = (catalog.data?.products ?? []).flatMap((product) => {
+  const catalogEntries = (catalog.data?.products ?? []).flatMap((product) => {
     const seller = stores.get(product.store_id);
-    if (
-      !seller ||
-      (storeSlug && seller.slug !== storeSlug) ||
-      (filter !== "all" && !seller[filter])
-    ) {
-      return [];
-    }
-    const searchable = searchKey(
-      [product.name, product.description, seller.name, storeRegion(seller)].join(" "),
-    );
-    return searchable.includes(term) ? [{ product, seller }] : [];
+    if (!seller || (storeSlug && seller.slug !== storeSlug)) return [];
+    return [{ product, seller, offer: getProductOffer(product) }];
   });
+  const categories = categoryOptions.filter((option) =>
+    catalogEntries.some(({ product }) => product.category === option),
+  );
+  const selectedCategory = category && categories.includes(category) ? category : null;
+  const hasOffers = catalogEntries.some(({ offer }) => offer !== null);
+  const filterOffers = offersOnly && hasOffers;
+  const deliveryFilter = storeSlug ? "all" : filter;
+  const matches = catalogEntries.filter(({ product, seller, offer }) => {
+    if (deliveryFilter !== "all" && !seller[deliveryFilter]) return false;
+    if (selectedCategory && selectedCategory !== product.category) return false;
+    if (filterOffers && !offer) return false;
+    return searchKey(
+      [
+        product.name,
+        product.description,
+        seller.name,
+        storeRegion(seller),
+        product.category ? productCategories[product.category] : "",
+      ].join(" "),
+    ).includes(term);
+  });
+  const available = matches
+    .filter(({ product }) => product.stock > 0)
+    .sort((a, b) => Number(Boolean(b.offer)) - Number(Boolean(a.offer)));
+  const soldOut = matches.filter(({ product }) => product.stock <= 0);
+  const filtered = Boolean(term || deliveryFilter !== "all" || selectedCategory || filterOffers);
 
   return (
     <MarketFrame>
@@ -122,42 +164,80 @@ export function Marketplace({ storeSlug }: { storeSlug?: string }) {
             <>
               <div className="sp-catalog-controls">
                 <SearchBox value={search} onChange={setSearch} label="Buscar produtos ou lojas" />
-                {!store && (
-                  <div className="sp-filters" role="group" aria-label="Filtrar por modalidade">
-                    {filters.map(({ value, label }) => (
+                {categories.length > 0 && (
+                  <div className="sp-categories" role="group" aria-label="Categorias">
+                    <button
+                      type="button"
+                      aria-pressed={!selectedCategory}
+                      onClick={() => setCategory(null)}
+                    >
+                      <LayoutGrid size={17} aria-hidden /> Todas
+                    </button>
+                    {categories.map((option) => {
+                      const Icon = categoryIcons[option];
+                      return (
+                        <button
+                          key={option}
+                          type="button"
+                          aria-pressed={selectedCategory === option}
+                          onClick={() => setCategory(option)}
+                        >
+                          <Icon size={17} aria-hidden /> {productCategories[option]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                {(!store || hasOffers) && (
+                  <div className="sp-filters" role="group" aria-label="Filtros de produtos">
+                    {hasOffers && (
                       <button
-                        key={value}
                         type="button"
-                        aria-pressed={filter === value}
-                        onClick={() => setFilter(value)}
+                        aria-pressed={filterOffers}
+                        onClick={() => setOffersOnly((value) => !value)}
                       >
-                        {label}
+                        <Tag size={15} aria-hidden /> Só ofertas
                       </button>
-                    ))}
+                    )}
+                    {!store &&
+                      filters.map(({ value, label }) => (
+                        <button
+                          key={value}
+                          type="button"
+                          aria-pressed={filter === value}
+                          onClick={() => setFilter(value)}
+                        >
+                          {label}
+                        </button>
+                      ))}
                   </div>
                 )}
               </div>
-              <div className="sp-feed">
-                {entries.length ? (
-                  entries.map(({ product, seller }) => (
-                    <ProductCard
-                      key={product.id}
-                      product={product}
-                      store={seller}
-                      showStore={!store}
-                    />
-                  ))
-                ) : (
-                  <p role="status" className="sp-empty">
-                    {search || filter !== "all"
-                      ? "Nenhum produto corresponde aos filtros."
-                      : "Nenhum produto publicado por enquanto."}
-                  </p>
-                )}
-              </div>
+              {!matches.length && (
+                <p role="status" className="sp-empty">
+                  {filtered
+                    ? "Nenhum produto corresponde aos filtros."
+                    : "Nenhum produto publicado por enquanto."}
+                </p>
+              )}
+              {available.length > 0 && <ProductGrid entries={available} showStore={!store} />}
+              {soldOut.length > 0 && (
+                <section className="sp-catalog-section" aria-label="Produtos esgotados">
+                  <h2>Esgotados</h2>
+                  <ProductGrid entries={soldOut} showStore={!store} />
+                </section>
+              )}
             </>
           )}
         </section>
+        {!storeSlug && (
+          <aside className="glass-post sp-partner rounded-3xl border">
+            <h2>Tem uma loja?</h2>
+            <Link to="/vender" className="sp-shop-link">
+              Venda no StorePromo <ArrowUpRight size={16} aria-hidden />
+            </Link>
+          </aside>
+        )}
       </main>
     </MarketFrame>
   );
@@ -326,18 +406,54 @@ function ShopLink({ store }: { store: Store }) {
   );
 }
 
+type CatalogEntry = {
+  product: Product;
+  seller: Store;
+  offer: ReturnType<typeof getProductOffer>;
+};
+
+function ProductGrid({ entries, showStore }: { entries: CatalogEntry[]; showStore: boolean }) {
+  return (
+    <div className="sp-feed sp-product-grid">
+      {entries.map(({ product, seller, offer }) => (
+        <ProductCard
+          key={product.id}
+          product={product}
+          store={seller}
+          offer={offer}
+          showStore={showStore}
+        />
+      ))}
+    </div>
+  );
+}
+
 function ProductCard({
   product,
   store,
   showStore,
+  offer,
 }: {
   product: Product;
   store: Store;
   showStore: boolean;
+  offer: CatalogEntry["offer"];
 }) {
   return (
-    <article className="glass-post sp-card rounded-3xl border">
-      {showStore && <ChannelAvatar channel={{ name: store.name, color: "#FF6A00" }} />}
+    <article className="glass-post sp-product-card rounded-3xl border">
+      <div className={`sp-card-image${product.stock <= 0 ? " sp-product-sold" : ""}`}>
+        {product.image_url ? (
+          <img src={product.image_url} alt="" loading="lazy" />
+        ) : (
+          <Package size={40} aria-hidden />
+        )}
+        {product.stock <= 0 && <span className="sp-offer-badge sp-stock-badge">Sem estoque</span>}
+        {offer && (
+          <span className="sp-offer-badge">
+            {offer.percent ? `${offer.percent}% de desconto` : "Oferta"}
+          </span>
+        )}
+      </div>
       <div className="sp-card-content">
         {showStore && (
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -349,15 +465,14 @@ function ProductCard({
         )}
         <h3>{product.name}</h3>
         <p>{product.description}</p>
-        <div className="sp-card-image">
-          {product.image_url ? (
-            <img src={product.image_url} alt="" loading="lazy" />
-          ) : (
-            <Package size={40} aria-hidden />
+        <div className="sp-product-price">
+          {offer && (
+            <s aria-label={`Preço normal ${brl.format(product.price_cents / 100)}`}>
+              {brl.format(product.price_cents / 100)}
+            </s>
           )}
+          <strong>{brl.format((offer?.price ?? product.price_cents) / 100)}</strong>
         </div>
-        <strong>{brl.format(product.price_cents / 100)}</strong>
-        {!product.stock && <p>Sem estoque</p>}
         <Availability store={store} />
       </div>
     </article>

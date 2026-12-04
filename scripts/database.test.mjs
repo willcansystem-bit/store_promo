@@ -1256,6 +1256,64 @@ test("StorePromo protege cadastros, produtos e pastas das lojas", async (context
         );
       },
     );
+    await context.test("protege categorias e preços promocionais de cada loja", async () => {
+      await db.exec("reset role");
+      await db.exec(
+        await readFile(
+          new URL(
+            "../supabase/migrations/202612040005_storepromo_product_offers.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+      await identity(owner);
+      const updateOffer =
+        "update public.storepromo_products set category=$2, sale_price_cents=$3 where id=$1 returning category, sale_price_cents";
+      const input = [product.id, "gastronomia", 1500];
+      assert.equal(
+        (
+          await db.query("select sale_price_cents from public.storepromo_products where id=$1", [
+            product.id,
+          ])
+        ).rows[0].sale_price_cents,
+        null,
+      );
+      await assert.rejects(db.query(updateOffer, [product.id, "gastronomia", 1900]), {
+        code: "23514",
+      });
+      await assert.rejects(db.query(updateOffer, [product.id, "gastronomia", 0]), {
+        code: "23514",
+      });
+      await assert.rejects(db.query(updateOffer, [product.id, "categoria-inexistente", 1500]), {
+        code: "23514",
+      });
+      assert.deepEqual((await db.query(updateOffer, input)).rows, [
+        { category: "gastronomia", sale_price_cents: 1500 },
+      ]);
+
+      await identity(other);
+      assert.equal((await db.query(updateOffer, [product.id, "casa", 1000])).rows.length, 0);
+      await identity(owner);
+      await db.query("update public.storepromo_products set active=false where id=$1", [
+        product.id,
+      ]);
+      await identity("", "anon");
+      const publicOffers =
+        "select category, sale_price_cents from public.storepromo_products where id=$1";
+      assert.equal((await db.query(publicOffers, [product.id])).rows.length, 0);
+      await identity(owner);
+      await db.query("update public.storepromo_products set active=true where id=$1", [product.id]);
+      await identity("", "anon");
+      assert.deepEqual((await db.query(publicOffers, [product.id])).rows, [
+        { category: "gastronomia", sale_price_cents: 1500 },
+      ]);
+
+      await identity(owner);
+      assert.deepEqual((await db.query(updateOffer, [product.id, "gastronomia", null])).rows, [
+        { category: "gastronomia", sale_price_cents: null },
+      ]);
+    });
   } finally {
     await db.close();
   }

@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import type { ProductCategory } from "./storepromo-offers";
 import type {
   AdminMember,
   AdminMetrics,
@@ -27,7 +28,12 @@ export type Store = StoreLocation & {
   delivery: boolean;
 };
 
-export type Product = {
+export type ProductOfferFields = {
+  category?: ProductCategory | null;
+  sale_price_cents?: number | null;
+};
+
+export type Product = ProductOfferFields & {
   id: string;
   store_id: string;
   name: string;
@@ -58,9 +64,9 @@ type MarketplaceDatabase = {
         Relationships: [];
       };
       storepromo_products: {
-        Row: ProductRow & { created_at: string };
+        Row: ProductRow & Required<ProductOfferFields> & { created_at: string };
         Insert: Omit<ProductRow, "id" | "active">;
-        Update: { active?: boolean };
+        Update: ProductOfferFields & { active?: boolean };
         Relationships: [];
       };
     };
@@ -142,6 +148,45 @@ const storeFields = "id,slug,name,description,neighborhood,pickup,delivery";
 const storeLocationFields =
   "city,state,postal_code,street,street_number,address_complement,opening_hours";
 const productFields = "id,store_id,name,description,price_cents,image_path,stock";
+const merchantProductFields = "id,name,price_cents,stock,active";
+const offerFields = "category,sale_price_cents";
+
+function isMissingColumn(code?: string) {
+  return code === "42703" || code === "PGRST204";
+}
+
+type MerchantProduct = Pick<
+  Product,
+  "id" | "name" | "price_cents" | "stock" | "category" | "sale_price_cents"
+> & { active: boolean };
+
+export async function readMerchantProducts(
+  storeId: string,
+): Promise<{ items: MerchantProduct[]; offersAvailable: boolean }> {
+  const table = storepromoClient().from("storepromo_products");
+  const current = await table
+    .select(`${merchantProductFields},${offerFields}`)
+    .eq("store_id", storeId)
+    .order("name");
+  if (!current.error) return { items: current.data, offersAvailable: true };
+  if (!isMissingColumn(current.error.code)) throw current.error;
+
+  const legacy = await table.select(merchantProductFields).eq("store_id", storeId).order("name");
+  if (legacy.error) throw legacy.error;
+  return { items: legacy.data, offersAvailable: false };
+}
+
+async function readPublicProducts() {
+  const table = storepromoClient().from("storepromo_products");
+  const current = await table
+    .select(`${productFields},${offerFields}`)
+    .eq("active", true)
+    .order("name");
+  if (isMissingColumn(current.error?.code)) {
+    return table.select(productFields).eq("active", true).order("name");
+  }
+  return current;
+}
 
 export async function readSellerProfile() {
   const db = storepromoClient();
@@ -160,7 +205,7 @@ async function readPublicStores() {
     .select(`${storeFields},${storeLocationFields}`)
     .eq("status", "approved")
     .order("name");
-  if (current.error?.code === "42703" || current.error?.code === "PGRST204") {
+  if (isMissingColumn(current.error?.code)) {
     return stores.select(storeFields).eq("status", "approved").order("name");
   }
   return current;
@@ -168,10 +213,7 @@ async function readPublicStores() {
 
 export async function readCatalog(): Promise<{ stores: Store[]; products: Product[] }> {
   const db = storepromoClient();
-  const [stores, products] = await Promise.all([
-    readPublicStores(),
-    db.from("storepromo_products").select(productFields).eq("active", true).order("name"),
-  ]);
+  const [stores, products] = await Promise.all([readPublicStores(), readPublicProducts()]);
   if (stores.error) throw stores.error;
   if (products.error) throw products.error;
 

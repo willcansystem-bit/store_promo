@@ -56,6 +56,26 @@ describe("Vitrine do StorePromo", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Nenhum produto corresponde aos filtros");
   });
 
+  it("combina categorias com ofertas e separa produtos esgotados", () => {
+    openMarketplace();
+    const allOffers = screen.getByRole("button", { name: "Só ofertas" });
+    const section = screen.getByRole("region", { name: "Produtos esgotados" });
+    const soldOut = within(section).getByRole("article");
+    expect(soldOut).toHaveTextContent("Arranjo da Estação");
+    expect(soldOut).toHaveTextContent("Sem estoque");
+    expect(soldOut).not.toHaveTextContent(/desconto/i);
+    expect(screen.getByText("17% de desconto")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Casa e presentes" }));
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+    fireEvent.click(allOffers);
+    expect(screen.getByRole("status")).toHaveTextContent("Nenhum produto corresponde aos filtros.");
+    fireEvent.click(screen.getByRole("button", { name: "Gastronomia" }));
+    const offer = screen.getByRole("article");
+    expect(offer).toHaveTextContent(/R\$\s*39,90/);
+    expect(offer).toHaveTextContent(/R\$\s*32,90/);
+  });
+
   it("mostra o endereço, os horários e a rota no perfil público", () => {
     openMarketplace("cafe-da-esquina");
     expect(screen.getByText("Centro · Petrópolis/RJ")).toBeVisible();

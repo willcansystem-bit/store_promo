@@ -1,7 +1,10 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { brl, storepromoClient } from "@/lib/storepromo";
+import { brl, readMerchantProducts, storepromoClient } from "@/lib/storepromo";
+import type { ProductOfferFields } from "@/lib/storepromo";
+import { parsePrice, productCategories } from "@/lib/storepromo-offers";
+import type { ProductCategory } from "@/lib/storepromo-offers";
 
 const bucket = "storepromo-product-photos";
 const maxBytes = 5 * 1024 * 1024;
@@ -11,6 +14,51 @@ const extensions: Record<string, string> = {
   "image/webp": "webp",
 };
 
+function readOfferFields(form: FormData, price: number): ProductOfferFields | null {
+  const category = String(form.get("category") ?? "");
+  const value = String(form.get("sale_price") ?? "").trim();
+  const salePrice = value ? parsePrice(value) : null;
+  if (value && (salePrice === null || salePrice >= price)) return null;
+
+  return {
+    category: Object.hasOwn(productCategories, category) ? (category as ProductCategory) : null,
+    sale_price_cents: salePrice,
+  };
+}
+
+function OfferFields({ product }: { product?: ProductOfferFields }) {
+  return (
+    <>
+      <label>
+        Categoria
+        <select name="category" defaultValue={product?.category ?? ""}>
+          <option value="">Sem categoria</option>
+          {Object.entries(productCategories).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Preço promocional em reais (opcional)
+        <input
+          name="sale_price"
+          inputMode="decimal"
+          placeholder="19,90"
+          defaultValue={
+            product?.sale_price_cents == null
+              ? ""
+              : (product.sale_price_cents / 100).toFixed(2).replace(".", ",")
+          }
+        />
+      </label>
+    </>
+  );
+}
+
+const invalidOffer = "Informe um preço promocional maior que zero e menor que o preço normal.";
+
 export function ProductManager({ storeId }: { storeId: string }) {
   const cache = useQueryClient();
   const queryKey = ["storepromo", "merchant-products", storeId];
@@ -18,26 +66,23 @@ export function ProductManager({ storeId }: { storeId: string }) {
   const [message, setMessage] = useState("");
   const products = useQuery({
     queryKey,
-    queryFn: async () => {
-      const { data, error } = await storepromoClient()
-        .from("storepromo_products")
-        .select("id,name,price_cents,stock,active")
-        .eq("store_id", storeId)
-        .order("name");
-      if (error) throw error;
-      return data;
-    },
+    queryFn: () => readMerchantProducts(storeId),
   });
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
-    const price = String(fields.get("price")).trim().replace(",", ".");
+    const price = parsePrice(String(fields.get("price")));
     const photo = fields.get("photo");
     const stock = Number(fields.get("stock"));
-    if (!/^\d{1,7}(\.\d{1,2})?$/.test(price) || Number(price) <= 0) {
+    if (price === null) {
       setMessage("Informe um preço maior que zero com até duas casas decimais.");
+      return;
+    }
+    const offer = products.data?.offersAvailable ? readOfferFields(fields, price) : {};
+    if (!offer) {
+      setMessage(invalidOffer);
       return;
     }
     if (
@@ -62,7 +107,8 @@ export function ProductManager({ storeId }: { storeId: string }) {
         store_id: storeId,
         name: String(fields.get("name")).trim(),
         description: String(fields.get("description")).trim(),
-        price_cents: Math.round(Number(price) * 100),
+        price_cents: price,
+        ...offer,
         stock,
         image_path: imagePath,
       });
@@ -108,6 +154,38 @@ export function ProductManager({ storeId }: { storeId: string }) {
     }
   }
 
+  async function saveOffer(event: FormEvent<HTMLFormElement>, id: string, price: number) {
+    event.preventDefault();
+    if (busy) return;
+    const offer = readOfferFields(new FormData(event.currentTarget), price);
+    if (!offer) {
+      setMessage(invalidOffer);
+      return;
+    }
+
+    setBusy(true);
+    setMessage("");
+    try {
+      const { error } = await storepromoClient()
+        .from("storepromo_products")
+        .update(offer)
+        .eq("id", id)
+        .eq("store_id", storeId)
+        .select("id")
+        .single();
+      if (error) throw error;
+      await Promise.all([
+        cache.invalidateQueries({ queryKey }),
+        cache.invalidateQueries({ queryKey: ["storepromo", "catalog"] }),
+      ]);
+      setMessage("Categoria e oferta atualizadas.");
+    } catch {
+      setMessage("Não foi possível salvar a oferta. Tente novamente.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="glass-post sp-form-panel rounded-3xl border">
       <h2>Produtos</h2>
@@ -121,9 +199,13 @@ export function ProductManager({ storeId }: { storeId: string }) {
           <textarea name="description" required maxLength={1000} rows={3} />
         </label>
         <label>
-          Preço em reais
+          Preço normal em reais
           <input name="price" inputMode="decimal" placeholder="29,90" required />
         </label>
+        {products.data?.offersAvailable && <OfferFields />}
+        {products.data && !products.data.offersAvailable && (
+          <p className="sp-demo">Categorias e ofertas serão liberadas após atualizar o Supabase.</p>
+        )}
         <label>
           Quantidade em estoque
           <input
@@ -158,11 +240,11 @@ export function ProductManager({ storeId }: { storeId: string }) {
             Tentar novamente
           </button>
         </p>
-      ) : products.data.length === 0 ? (
+      ) : products.data.items.length === 0 ? (
         <p>Nenhum produto cadastrado.</p>
       ) : (
         <ul className="sp-product-list">
-          {products.data.map((product) => (
+          {products.data.items.map((product) => (
             <li key={product.id}>
               <div>
                 <strong>{product.name}</strong>
@@ -171,6 +253,25 @@ export function ProductManager({ storeId }: { storeId: string }) {
                   {brl.format(product.price_cents / 100)} · {product.stock} em estoque ·{" "}
                   {product.active ? "Publicado" : "Rascunho"}
                 </span>
+                {product.sale_price_cents != null && (
+                  <p>Preço promocional {brl.format(product.sale_price_cents / 100)}</p>
+                )}
+                {products.data?.offersAvailable && (
+                  <details className="mt-2">
+                    <summary className="sp-shop-link cursor-pointer">
+                      Editar categoria e oferta
+                    </summary>
+                    <form
+                      className="sp-form"
+                      onSubmit={(event) => void saveOffer(event, product.id, product.price_cents)}
+                    >
+                      <OfferFields product={product} />
+                      <button className="sp-outline" disabled={busy}>
+                        Salvar oferta
+                      </button>
+                    </form>
+                  </details>
+                )}
               </div>
               <button
                 type="button"
