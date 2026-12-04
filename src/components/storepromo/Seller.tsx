@@ -3,10 +3,12 @@ import type { FormEvent } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
+import { DemoSeller } from "./DemoProfiles";
 import { ProductManager } from "./ProductManager";
 import { MarketFrame } from "./MarketFrame";
-import { demo, searchKey, storepromoClient } from "@/lib/storepromo";
-import { EmailAccess, SignOutButton, useMarketSession } from "./AccountAccess";
+import { StoreLocationFields } from "./StoreLocationFields";
+import { demo, readSellerProfile, searchKey, storepromoClient } from "@/lib/storepromo";
+import { GoogleAccess, SignOutButton, useMarketSession } from "./AccountAccess";
 
 const statusLabels = {
   pending: "Aguardando aprovação",
@@ -23,14 +25,7 @@ export function Seller() {
         </Link>
         <section className="glass-post sp-form-panel rounded-3xl border">
           <h1>Área do lojista</h1>
-          {demo ? (
-            <p>
-              O cadastro de lojas será habilitado no ambiente de homologação. Você pode explorar a
-              vitrine demonstrativa enquanto isso.
-            </p>
-          ) : (
-            <SellerAccount />
-          )}
+          {demo ? <DemoSeller /> : <SellerAccount />}
         </section>
       </main>
     </MarketFrame>
@@ -44,9 +39,10 @@ function SellerAccount() {
   return session.user ? (
     <SellerProfile key={session.user.id} userId={session.user.id} />
   ) : (
-    <EmailAccess
+    <GoogleAccess
       path="/vender"
-      description="Entre com seu e-mail para cadastrar ou atualizar sua loja."
+      loginFailed={session.loginFailed}
+      description="Use sua conta Google para cadastrar ou atualizar sua loja."
     />
   );
 }
@@ -58,22 +54,46 @@ function SellerProfile({ userId }: { userId: string }) {
   const profileKey = ["storepromo", "seller-profile", userId];
   const profile = useQuery({
     queryKey: profileKey,
-    queryFn: async () => {
-      const { data, error } = await storepromoClient().rpc("storepromo_my_store").maybeSingle();
-      if (error) throw error;
-      return data;
-    },
+    queryFn: readSellerProfile,
   });
-  const store = profile.data;
+  const store = profile.data?.store;
+  const locationAvailable = profile.data?.locationAvailable ?? false;
 
   async function saveStore(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (profile.isPending || profile.isError) return;
     const form = new FormData(event.currentTarget);
+    const textField = (name: string) => String(form.get(name) ?? "").trim();
+    const publishAddress = form.has("publish_address");
+    const location = locationAvailable
+      ? {
+          city: textField("city"),
+          state: textField("state"),
+          opening_hours: textField("opening_hours") || null,
+          postal_code: publishAddress ? textField("postal_code").replace("-", "") : null,
+          street: publishAddress ? textField("street") : null,
+          street_number: publishAddress ? textField("street_number") : null,
+          address_complement: publishAddress ? textField("address_complement") || null : null,
+        }
+      : {};
+    if (locationAvailable && (!location.city || !location.state)) {
+      setMessage("Informe a cidade e o estado da loja.");
+      return;
+    }
+    if (
+      publishAddress &&
+      (!location.street ||
+        !location.street_number ||
+        !/^[0-9]{8}$/.test(location.postal_code ?? ""))
+    ) {
+      setMessage("Informe o CEP, a rua e o número do endereço comercial.");
+      return;
+    }
     const details = {
-      name: String(form.get("name")).trim(),
-      description: String(form.get("description")).trim(),
-      neighborhood: String(form.get("neighborhood")).trim(),
+      ...location,
+      name: textField("name"),
+      description: textField("description"),
+      neighborhood: textField("neighborhood"),
       pickup: form.has("pickup"),
       delivery: form.has("delivery"),
     };
@@ -105,15 +125,12 @@ function SellerProfile({ userId }: { userId: string }) {
         );
         return;
       }
-      const result = await db.rpc("storepromo_my_store").single();
-      if (result.error) {
-        setMessage("O cadastro foi salvo. Atualize o painel para consultar a situação da loja.");
-        void profile.refetch();
-        return;
-      }
       setMessage(store ? "Perfil atualizado." : "Cadastro enviado para aprovação.");
-      cache.setQueryData(profileKey, result.data);
       void cache.invalidateQueries({ queryKey: ["storepromo", "catalog"] });
+      const result = await profile.refetch();
+      if (result.isError || !result.data?.store) {
+        setMessage("O cadastro foi salvo. Atualize o painel para consultar a situação da loja.");
+      }
     } catch {
       setMessage("Não foi possível conectar. Tente novamente.");
     } finally {
@@ -159,6 +176,7 @@ function SellerProfile({ userId }: { userId: string }) {
             defaultValue={store?.description}
           />
         </label>
+        <StoreLocationFields key={store?.id ?? "new"} store={store} available={locationAvailable} />
         <fieldset>
           <legend>Modalidades de atendimento</legend>
           <label>

@@ -863,7 +863,9 @@ test("Giro+ — migração e isolamento no PostgreSQL", async (context) => {
         await database.query(
           "update public.giro_notification_preferences set enabled_since=now()-interval '1 hour', seen_through=now()-interval '1 hour'",
         );
-        await database.exec("update public.posts set published_at=now()-interval '2 days' where not is_demo");
+        await database.exec(
+          "update public.posts set published_at=now()-interval '2 days' where not is_demo",
+        );
         const p = "90000000-0000-4000-8000-000000000001";
         const u = "90000000-0000-4000-8000-000000000002";
         await database.query(
@@ -924,7 +926,7 @@ test("Giro+ — migração e isolamento no PostgreSQL", async (context) => {
   }
 });
 
-test("StorePromo protege cadastros, produtos e pastas das lojas", async () => {
+test("StorePromo protege cadastros, produtos e pastas das lojas", async (context) => {
   const db = new PGlite();
   const owner = "11111111-1111-4111-8111-111111111111";
   const other = "22222222-2222-4222-8222-222222222222";
@@ -938,7 +940,7 @@ test("StorePromo protege cadastros, produtos e pastas das lojas", async () => {
     await db.exec(`
       create role anon; create role authenticated;
       create schema auth; create schema storage;
-      create table auth.users (id uuid primary key);
+      create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz);
       create function auth.uid() returns uuid language sql stable as
         $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
       create table storage.buckets (id text primary key, name text, public boolean,
@@ -960,7 +962,10 @@ test("StorePromo protege cadastros, produtos e pastas das lojas", async () => {
         "utf8",
       ),
     );
-    await db.query("insert into auth.users values ($1), ($2), ($3)", [owner, other, operator]);
+    await db.query(
+      "insert into auth.users values ($1, 'seller@example.test', now()), ($2, 'staff@example.test', now()), ($3, 'admin@example.test', now())",
+      [owner, other, operator],
+    );
     await db.query("insert into public.storepromo_admins (user_id) values ($1)", [operator]);
     const review = (id, expected, status) =>
       db.query("select public.storepromo_review_store($1, $2, $3)", [id, expected, status]);
@@ -1076,6 +1081,181 @@ test("StorePromo protege cadastros, produtos e pastas das lojas", async () => {
     await db.query("update public.storepromo_products set active=false where id=$1", [product.id]);
     await identity("", "anon");
     assert.equal((await db.query("select id from public.storepromo_products")).rows.length, 0);
+
+    await context.test(
+      "separa funções, protege as regras por loja e mede a vitrine ativa",
+      async () => {
+        await db.exec("reset role");
+        await db.exec(
+          await readFile(
+            new URL(
+              "../supabase/migrations/202612040003_storepromo_admin_console.sql",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        );
+        await db.query("update public.storepromo_products set active=true, stock=0 where id=$1", [
+          product.id,
+        ]);
+        const metricQuery = "select * from public.storepromo_admin_metrics()";
+        const team = "select * from public.storepromo_admin_team()";
+        const role = async () =>
+          (await db.query("select public.storepromo_admin_role() as value")).rows[0].value;
+        const changeRole = (email, nextRole, expected) =>
+          db.query("select public.storepromo_admin_set_role($1,$2,$3)", [
+            email,
+            nextRole,
+            expected,
+          ]);
+        const storeSettings = async () =>
+          (await db.query("select * from public.storepromo_admin_store_settings($1)", [store.id]))
+            .rows[0];
+        const updateStore = (bps, note, revision) =>
+          db.query("select public.storepromo_admin_update_store($1,$2,$3,$4)", [
+            store.id,
+            bps,
+            note,
+            revision,
+          ]);
+        const updateDefault = (bps, revision) =>
+          db.query("select public.storepromo_admin_update_platform($1,$2)", [bps, revision]);
+
+        await identity("", "anon");
+        await assert.rejects(db.query(metricQuery), { code: "42501" });
+        await identity(owner);
+        assert.equal(await role(), null);
+        await assert.rejects(storeSettings(), { code: "42501" });
+        await assert.rejects(changeRole("seller@example.test", "owner", null), { code: "42501" });
+        await identity(operator);
+        assert.equal(await role(), "owner");
+        assert.equal((await db.query(team)).rows.length, 1);
+        await assert.rejects(changeRole("admin@example.test", null, "owner"), { code: "22023" });
+        await assert.rejects(changeRole("unknown@example.test", "analyst", null), {
+          code: "P0002",
+        });
+
+        await updateDefault(900, 1);
+        assert.deepEqual(await storeSettings(), {
+          commission_bps: null,
+          internal_note: "",
+          revision: 0,
+          default_commission_bps: 900,
+        });
+        await updateStore(750, "  Ajuste de teste  ", 0);
+        await assert.rejects(updateStore(800, "", 0), { code: "40001" });
+        await assert.rejects(updateDefault(800, 1), { code: "40001" });
+        assert.deepEqual(await storeSettings(), {
+          commission_bps: 750,
+          internal_note: "Ajuste de teste",
+          revision: 1,
+          default_commission_bps: 900,
+        });
+        await updateStore(null, "", 1);
+        assert.deepEqual(await storeSettings(), {
+          commission_bps: null,
+          internal_note: "",
+          revision: 2,
+          default_commission_bps: 900,
+        });
+
+        await changeRole("STAFF@example.test", "analyst", null);
+        await identity(other);
+        assert.equal(await role(), "analyst");
+        let metrics = (await db.query(metricQuery)).rows[0];
+        assert.equal(Number(metrics.published_products), 1);
+        assert.equal(Number(metrics.out_of_stock_products), 1);
+        assert.equal(Number(metrics.stores_without_products), 0);
+        await assert.rejects(review(store.id, "approved", "suspended"), { code: "42501" });
+        await assert.rejects(db.query(queue), { code: "42501" });
+        await assert.rejects(updateDefault(500, 2), { code: "42501" });
+        await assert.rejects(db.query(team), { code: "42501" });
+
+        await identity(operator);
+        await assert.rejects(changeRole("staff@example.test", "operations", null), {
+          code: "40001",
+        });
+        await changeRole("staff@example.test", "operations", "analyst");
+        await identity(other);
+        assert.equal(await role(), "operations");
+        await assert.rejects(db.query(metricQuery), { code: "42501" });
+        await assert.rejects(updateStore(500, "", 2), { code: "42501" });
+        await review(store.id, "approved", "suspended");
+
+        await identity(operator);
+        metrics = (await db.query(metricQuery)).rows[0];
+        assert.equal(Number(metrics.published_products), 0);
+        assert.equal(Number(metrics.suspended_stores), 1);
+        await changeRole("staff@example.test", null, "operations");
+        await identity(other);
+        assert.equal(await role(), null);
+        await assert.rejects(db.query(queue), { code: "42501" });
+        await db.exec("reset role");
+        const audit = (
+          await db.query(
+            "select action,count(*)::int as recorded from public.storepromo_admin_audit group by action order by action",
+          )
+        ).rows;
+        assert.deepEqual(audit, [
+          { action: "admin_role", recorded: 3 },
+          { action: "platform_settings", recorded: 1 },
+          { action: "store_settings", recorded: 2 },
+        ]);
+      },
+    );
+    await context.test(
+      "valida a localização comercial e preserva lojas cadastradas antes da migração",
+      async () => {
+        await db.exec("reset role");
+        await db.exec(
+          await readFile(
+            new URL(
+              "../supabase/migrations/202612040004_storepromo_store_location.sql",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        );
+        await identity(owner);
+        const ownLocation =
+          "select city, state, street, postal_code from public.storepromo_my_store_details()";
+        assert.deepEqual((await db.query(ownLocation)).rows, [
+          { city: null, state: null, street: null, postal_code: null },
+        ]);
+        await assert.rejects(db.query("update public.storepromo_stores set city='Petrópolis'"), {
+          code: "23514",
+        });
+        await assert.rejects(
+          db.query(
+            "update public.storepromo_stores set city='Petrópolis', state='RJ', street='Rua teste'",
+          ),
+          { code: "23514" },
+        );
+        const updateLocation =
+          "update public.storepromo_stores set city=$2, state='RJ', street='Rua teste', street_number='120', postal_code='25620001', opening_hours='Segunda a sábado' where id=$1 returning id";
+        assert.equal(
+          (await db.query(updateLocation, [store.id, "Petrópolis"])).rows[0].id,
+          store.id,
+        );
+        assert.deepEqual((await db.query(ownLocation)).rows, [
+          { city: "Petrópolis", state: "RJ", street: "Rua teste", postal_code: "25620001" },
+        ]);
+        await identity(other);
+        assert.equal((await db.query(ownLocation)).rows.length, 0);
+        assert.equal((await db.query(updateLocation, [store.id, "Teresópolis"])).rows.length, 0);
+        await identity("", "anon");
+        assert.equal((await db.query("select city from public.storepromo_stores")).rows.length, 0);
+        await assert.rejects(db.query(ownLocation), { code: "42501" });
+        await identity(owner);
+        await identity(operator);
+        await review(store.id, "suspended", "approved");
+        await identity("", "anon");
+        assert.deepEqual(
+          (await db.query("select city, state, postal_code from public.storepromo_stores")).rows,
+          [{ city: "Petrópolis", state: "RJ", postal_code: "25620001" }],
+        );
+      },
+    );
   } finally {
     await db.close();
   }

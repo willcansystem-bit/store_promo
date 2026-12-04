@@ -1,23 +1,32 @@
-import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import type { User } from "@supabase/supabase-js";
+import { Link, Navigate } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
+import { isMissingAdminSchema, useStoreAdminRole } from "@/lib/storepromo-admin";
 import { demo } from "@/lib/storepromo";
-import { EmailAccess, SignOutButton, useMarketSession } from "./AccountAccess";
+import { GoogleAccess, SignOutButton, useMarketSession } from "./AccountAccess";
 import { MarketFrame } from "./MarketFrame";
 
 export function BuyerAccount() {
+  return demo ? (
+    <AccountPage>
+      <GoogleAccess
+        path="/conta"
+        description="O login com Google será habilitado no ambiente de homologação."
+      />
+    </AccountPage>
+  ) : (
+    <BuyerSession />
+  );
+}
+
+function AccountPage({ children }: { children: ReactNode }) {
   return (
     <MarketFrame>
       <main className="sp-container sp-seller">
         <section className="glass-post sp-form-panel rounded-3xl border">
           <h1>Minha conta</h1>
-          {demo ? (
-            <p>
-              O acesso à conta será habilitado no ambiente de homologação. Você já pode explorar a
-              vitrine demonstrativa.
-            </p>
-          ) : (
-            <BuyerSession />
-          )}
+          {children}
         </section>
         <section className="glass-post sp-form-panel rounded-3xl border">
           <h2>Tem uma loja?</h2>
@@ -32,17 +41,59 @@ export function BuyerAccount() {
 
 function BuyerSession() {
   const session = useMarketSession();
-  if (session.status === "loading") return <p role="status">Carregando conta…</p>;
-  if (session.status !== "ready") return <p role="alert">Não foi possível carregar a conta.</p>;
-  return session.user ? (
-    <>
-      <p>{session.user.email}</p>
+  if (session.status === "loading") {
+    return (
+      <AccountPage>
+        <p role="status">Carregando conta…</p>
+      </AccountPage>
+    );
+  }
+  if (session.status !== "ready") {
+    return (
+      <AccountPage>
+        <p role="alert">Não foi possível carregar a conta.</p>
+      </AccountPage>
+    );
+  }
+  if (session.user) {
+    return <AccountDestination key={session.user.id} user={session.user} />;
+  }
+  return (
+    <AccountPage>
+      <GoogleAccess
+        path="/conta"
+        loginFailed={session.loginFailed}
+        description="Use sua conta Google para acessar sua conta de comprador."
+      />
+    </AccountPage>
+  );
+}
+
+function AccountDestination({ user }: { user: User }) {
+  const access = useStoreAdminRole(user.id);
+  const setupEmail = import.meta.env["VITE_STOREPROMO_ADMIN_SETUP_EMAIL"]?.trim().toLowerCase();
+  const isSetupAccount =
+    setupEmail && user.email_confirmed_at && user.email?.toLowerCase() === setupEmail;
+
+  if (access.isPending) {
+    return (
+      <AccountPage>
+        <p role="status">Verificando o acesso da sua conta…</p>
+      </AccountPage>
+    );
+  }
+
+  const setupPending =
+    isMissingAdminSchema(access.error) || (access.isSuccess && access.data === null);
+  // The designated account can see the setup status. AdminPanel checks the live role.
+  if ((access.isSuccess && access.data) || (isSetupAccount && setupPending)) {
+    return <Navigate to="/admin" replace />;
+  }
+
+  return (
+    <AccountPage>
+      <p>{user.email}</p>
       <SignOutButton />
-    </>
-  ) : (
-    <EmailAccess
-      path="/conta"
-      description="Entre com seu e-mail para acessar sua conta de comprador."
-    />
+    </AccountPage>
   );
 }

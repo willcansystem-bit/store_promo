@@ -1,8 +1,10 @@
+import { resetDemoStores } from "@/lib/storepromo-demo";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminPanel } from "@/components/storepromo/AdminPanel";
 import { BuyerAccount } from "@/components/storepromo/BuyerAccount";
+import { StoreLocationFields } from "@/components/storepromo/StoreLocationFields";
 import { Seller } from "@/components/storepromo/Seller";
 import { Marketplace, StoreDirectory } from "@/components/storepromo/Marketplace";
 
@@ -24,6 +26,8 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
     </a>
   ),
 }));
+
+beforeEach(() => resetDemoStores());
 
 function openMarketplace(storeSlug?: string) {
   const client = new QueryClient();
@@ -52,6 +56,18 @@ describe("Vitrine do StorePromo", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Nenhum produto corresponde aos filtros");
   });
 
+  it("mostra o endereço, os horários e a rota no perfil público", () => {
+    openMarketplace("cafe-da-esquina");
+    expect(screen.getByText("Centro · Petrópolis/RJ")).toBeVisible();
+    expect(screen.getByText("Rua do Comércio, 120 · Loja 2 · CEP 25620-001")).toBeVisible();
+    expect(screen.getByText("Seg. a sáb., das 9h às 18h")).toBeVisible();
+    const route = new URL(
+      (screen.getByRole("link", { name: "Como chegar" }) as HTMLAnchorElement).href,
+    );
+    expect(route.searchParams.get("destination")).toContain("Petrópolis/RJ");
+    expect(route.searchParams.get("destination")).toContain("25620-001");
+  });
+
   it("mostra somente os produtos da loja selecionada", () => {
     openMarketplace("casa-de-barro");
     expect(screen.getByRole("heading", { name: "Casa de Barro" })).toBeVisible();
@@ -73,10 +89,22 @@ it("oferece navegação de app e lista lojas encontradas pelo bairro", () => {
   expect(dock.getByRole("link", { name: "Conta" })).toHaveAttribute("href", "/conta");
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "vila nova" } });
   const card = screen.getByRole("article");
+  expect(within(card).getByText("Vila Nova · Teresópolis/RJ")).toBeVisible();
   expect(within(card).getByRole("link", { name: "Casa de Barro" })).toHaveAttribute(
     "href",
     "/lojas/casa-de-barro",
   );
+});
+
+it("inclui o endereço no cadastro somente com publicação ativa", () => {
+  render(<StoreLocationFields store={null} available />);
+  const postalCode = screen.getByLabelText("CEP");
+  expect(postalCode).not.toBeVisible();
+  expect(postalCode).toBeDisabled();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Exibir endereço comercial completo" }));
+  expect(postalCode).toBeVisible();
+  expect(postalCode).toBeRequired();
+  expect(screen.getByRole("combobox", { name: "Estado (UF)" })).toBeRequired();
 });
 
 it("apresenta navegações distintas para comprador, loja e administração", () => {
@@ -92,6 +120,51 @@ it("apresenta navegações distintas para comprador, loja e administração", ()
   expect(screen.queryByRole("link", { name: "Conta" })).not.toBeInTheDocument();
   page.rerender(<AdminPanel />);
   expect(screen.getByRole("link", { name: "Administração" })).toHaveAttribute("href", "/admin");
-  expect(screen.getByText(/Área restrita/)).toBeVisible();
+  expect(screen.getByText("Ambiente de demonstração.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Aprovar" })).not.toBeInTheDocument();
+});
+
+it("mostra cinco lojas no painel e permite testar perfil, comissão e aprovação", async () => {
+  const client = new QueryClient();
+  const page = render(
+    <QueryClientProvider client={client}>
+      <AdminPanel />
+    </QueryClientProvider>,
+  );
+  const list = within(screen.getByRole("region", { name: "Lojas fictícias" }));
+  expect(list.getAllByRole("listitem")).toHaveLength(5);
+  fireEvent.click(list.getByRole("button", { name: "Configurar Casa de Barro" }));
+  const ownRate = screen.getByRole("checkbox", { name: "Usar comissão própria para esta loja" });
+  expect(ownRate).toBeChecked();
+  fireEvent.click(ownRate);
+  fireEvent.click(screen.getByRole("button", { name: "Salvar configuração da loja" }));
+  expect(await screen.findByText("Configuração salva nesta demonstração.")).toBeVisible();
+  expect(
+    screen.getByRole("checkbox", { name: "Usar comissão própria para esta loja" }),
+  ).not.toBeChecked();
+
+  fireEvent.change(screen.getByRole("combobox", { name: "Perfil administrativo" }), {
+    target: { value: "analyst" },
+  });
+  expect(screen.getByRole("region", { name: "Indicadores do marketplace" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Aprovar Bazar Ipê" })).toBeNull();
+  fireEvent.change(screen.getByRole("combobox", { name: "Perfil administrativo" }), {
+    target: { value: "operations" },
+  });
+  expect(screen.queryByRole("button", { name: "Configurar Casa de Barro" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Aprovar Bazar Ipê" }));
+
+  page.rerender(
+    <QueryClientProvider client={client}>
+      <StoreDirectory />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByRole("link", { name: "Bazar Ipê" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Horta do Bairro" })).toBeNull();
+  page.rerender(<Seller />);
+  const chooser = screen.getByRole("combobox", { name: "Loja fictícia" });
+  expect(within(chooser).getAllByRole("option")).toHaveLength(5);
+  fireEvent.change(chooser, { target: { value: "horta" } });
+  expect(screen.getByRole("heading", { name: "Horta do Bairro" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: "Ver perfil na vitrine" })).toBeNull();
 });

@@ -1,6 +1,23 @@
 import { createClient } from "@supabase/supabase-js";
+import type {
+  AdminMember,
+  AdminMetrics,
+  AdminRole,
+  AdminStoreSettings,
+  PlatformSettings,
+} from "./storepromo-admin";
 
-export type Store = {
+export type StoreLocation = {
+  city?: string | null;
+  state?: string | null;
+  postal_code?: string | null;
+  street?: string | null;
+  street_number?: string | null;
+  address_complement?: string | null;
+  opening_hours?: string | null;
+};
+
+export type Store = StoreLocation & {
   id: string;
   slug: string;
   name: string;
@@ -27,7 +44,8 @@ export type AdminStore = Pick<
   "id" | "slug" | "name" | "description" | "neighborhood" | "status"
 >;
 
-type StoreDetails = Pick<Store, "name" | "description" | "neighborhood" | "pickup" | "delivery">;
+type StoreDetails = StoreLocation &
+  Pick<Store, "name" | "description" | "neighborhood" | "pickup" | "delivery">;
 type ProductRow = Omit<Product, "image_url"> & { image_path: string | null; active: boolean };
 
 type MarketplaceDatabase = {
@@ -48,6 +66,34 @@ type MarketplaceDatabase = {
     };
     Views: Record<never, never>;
     Functions: {
+      storepromo_admin_role: { Args: Record<PropertyKey, never>; Returns: AdminRole | null };
+      storepromo_admin_metrics: { Args: Record<PropertyKey, never>; Returns: AdminMetrics[] };
+      storepromo_admin_platform_settings: {
+        Args: Record<PropertyKey, never>;
+        Returns: PlatformSettings[];
+      };
+      storepromo_admin_update_platform: {
+        Args: { p_commission_bps: number; p_revision: number };
+        Returns: undefined;
+      };
+      storepromo_admin_store_settings: {
+        Args: { p_store_id: string };
+        Returns: AdminStoreSettings[];
+      };
+      storepromo_admin_update_store: {
+        Args: {
+          p_store_id: string;
+          p_commission_bps: number | null;
+          p_internal_note: string;
+          p_revision: number;
+        };
+        Returns: undefined;
+      };
+      storepromo_admin_team: { Args: Record<PropertyKey, never>; Returns: AdminMember[] };
+      storepromo_admin_set_role: {
+        Args: { p_email: string; p_role: AdminRole | null; p_expected_role: AdminRole | null };
+        Returns: undefined;
+      };
       storepromo_is_admin: { Args: Record<PropertyKey, never>; Returns: boolean };
       storepromo_admin_stores: { Args: Record<PropertyKey, never>; Returns: AdminStore[] };
       storepromo_review_store: {
@@ -59,12 +105,16 @@ type MarketplaceDatabase = {
         Returns: undefined;
       };
       storepromo_my_store: { Args: Record<PropertyKey, never>; Returns: Registration[] };
+      storepromo_my_store_details: { Args: Record<PropertyKey, never>; Returns: Registration[] };
     };
   };
 };
 
-const url = import.meta.env["VITE_STOREPROMO_SUPABASE_URL"]?.trim();
-const key = import.meta.env["VITE_STOREPROMO_SUPABASE_PUBLISHABLE_KEY"]?.trim();
+const demoMode = import.meta.env.MODE === "demonstracao";
+const url = demoMode ? undefined : import.meta.env["VITE_STOREPROMO_SUPABASE_URL"]?.trim();
+const key = demoMode
+  ? undefined
+  : import.meta.env["VITE_STOREPROMO_SUPABASE_PUBLISHABLE_KEY"]?.trim();
 export const demo = !url && !key;
 
 let client: ReturnType<typeof createClient<MarketplaceDatabase>> | undefined;
@@ -79,13 +129,47 @@ export function storepromoClient() {
   return client;
 }
 
+export async function googleLoginEnabled() {
+  // Verify the public provider setting before navigating away from the login screen.
+  if (!url || !key) return false;
+  const response = await fetch(new URL("/auth/v1/settings", url), { headers: { apikey: key } });
+  if (!response.ok) throw new Error("Não foi possível consultar os provedores.");
+  const settings: { external?: { google?: boolean } } = await response.json();
+  return settings.external?.google === true;
+}
+
 const storeFields = "id,slug,name,description,neighborhood,pickup,delivery";
+const storeLocationFields =
+  "city,state,postal_code,street,street_number,address_complement,opening_hours";
 const productFields = "id,store_id,name,description,price_cents,image_path,stock";
+
+export async function readSellerProfile() {
+  const db = storepromoClient();
+  const current = await db.rpc("storepromo_my_store_details").maybeSingle();
+  if (!current.error) return { store: current.data, locationAvailable: true };
+  if (current.error.code !== "PGRST202") throw current.error;
+
+  const legacy = await db.rpc("storepromo_my_store").maybeSingle();
+  if (legacy.error) throw legacy.error;
+  return { store: legacy.data, locationAvailable: false };
+}
+
+async function readPublicStores() {
+  const stores = storepromoClient().from("storepromo_stores");
+  const current = await stores
+    .select(`${storeFields},${storeLocationFields}`)
+    .eq("status", "approved")
+    .order("name");
+  if (current.error?.code === "42703" || current.error?.code === "PGRST204") {
+    return stores.select(storeFields).eq("status", "approved").order("name");
+  }
+  return current;
+}
 
 export async function readCatalog(): Promise<{ stores: Store[]; products: Product[] }> {
   const db = storepromoClient();
   const [stores, products] = await Promise.all([
-    db.from("storepromo_stores").select(storeFields).eq("status", "approved").order("name"),
+    readPublicStores(),
     db.from("storepromo_products").select(productFields).eq("active", true).order("name"),
   ]);
   if (stores.error) throw stores.error;
@@ -105,66 +189,11 @@ export async function readCatalog(): Promise<{ stores: Store[]; products: Produc
   };
 }
 
-export const demoCatalog: Awaited<ReturnType<typeof readCatalog>> = {
-  stores: [
-    {
-      id: "cafe",
-      slug: "cafe-da-esquina",
-      name: "Café da Esquina",
-      description: "Cafés de torra artesanal para preparar em casa ou presentear.",
-      neighborhood: "Centro",
-      pickup: true,
-      delivery: true,
-    },
-    {
-      id: "barro",
-      slug: "casa-de-barro",
-      name: "Casa de Barro",
-      description: "Cerâmicas feitas à mão para a mesa do dia a dia.",
-      neighborhood: "Vila Nova",
-      pickup: true,
-      delivery: false,
-    },
-    {
-      id: "flores",
-      slug: "flor-de-feira",
-      name: "Flor de Feira",
-      description: "Flores da estação em arranjos feitos no bairro.",
-      neighborhood: "Jardim",
-      pickup: false,
-      delivery: true,
-    },
-  ],
-  products: [
-    {
-      id: "cafe-250",
-      store_id: "cafe",
-      name: "Café Especial 250 g",
-      description: "Café em grãos de torra média, com notas de chocolate e caramelo.",
-      price_cents: 3290,
-      stock: 15,
-      image_url: "/storepromo/cafe.webp",
-    },
-    {
-      id: "xicara-2",
-      store_id: "barro",
-      name: "Duo de Xícaras em Cerâmica",
-      description: "Duas xícaras artesanais de 180 ml com acabamento verde fosco.",
-      price_cents: 6900,
-      stock: 10,
-      image_url: "/storepromo/ceramica.webp",
-    },
-    {
-      id: "arranjo",
-      store_id: "flores",
-      name: "Arranjo da Estação",
-      description: "Flores amarelas e alaranjadas em um vaso artesanal.",
-      price_cents: 5490,
-      stock: 8,
-      image_url: "/storepromo/flores.webp",
-    },
-  ],
-};
+export function storeRegion(store: Store) {
+  return [store.neighborhood, [store.city, store.state].filter(Boolean).join("/")]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export const brl = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" });
 

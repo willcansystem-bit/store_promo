@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
+  Clock3,
   ArrowUpRight,
   MapPin,
   Package,
@@ -12,7 +13,8 @@ import {
 } from "lucide-react";
 import { ChannelAvatar } from "@/components/giro/Brand";
 import { MarketFrame } from "./MarketFrame";
-import { brl, demo, demoCatalog, readCatalog, searchKey } from "@/lib/storepromo";
+import { getDemoCatalog, useDemoStores } from "@/lib/storepromo-demo";
+import { brl, demo, readCatalog, searchKey, storeRegion } from "@/lib/storepromo";
 import type { Product, Store } from "@/lib/storepromo";
 
 const filters = [
@@ -23,13 +25,38 @@ const filters = [
 
 type Filter = (typeof filters)[number]["value"];
 
+function isCatalogSchemaMissing(error: unknown) {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error.code === "PGRST205" || error.code === "42P01")
+  );
+}
+
 function useCatalog() {
-  return useQuery({
+  const examples = useDemoStores();
+  const live = useQuery({
     queryKey: ["storepromo", "catalog"],
     queryFn: readCatalog,
     enabled: !demo,
-    initialData: demo ? demoCatalog : undefined,
+    retry: (failures, error) => failures < 3 && !isCatalogSchemaMissing(error),
   });
+  const missingSchema = isCatalogSchemaMissing(live.error);
+  const usingLocalExamples =
+    missingSchema &&
+    !live.data &&
+    typeof window !== "undefined" &&
+    ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
+
+  return {
+    ...live,
+    missingSchema,
+    usingLocalExamples,
+    ...(demo || usingLocalExamples
+      ? { data: getDemoCatalog(examples), isPending: false, isError: false }
+      : {}),
+  };
 }
 
 export function Marketplace({ storeSlug }: { storeSlug?: string }) {
@@ -49,7 +76,7 @@ export function Marketplace({ storeSlug }: { storeSlug?: string }) {
       return [];
     }
     const searchable = searchKey(
-      [product.name, product.description, seller.name, seller.neighborhood].join(" "),
+      [product.name, product.description, seller.name, storeRegion(seller)].join(" "),
     );
     return searchable.includes(term) ? [{ product, seller }] : [];
   });
@@ -67,14 +94,16 @@ export function Marketplace({ storeSlug }: { storeSlug?: string }) {
             {demo && <p className="sp-demo">Vitrine demonstrativa · Produtos e lojas de exemplo</p>}
           </div>
         )}
+        <LocalCatalogNotice catalog={catalog} />
         {store && (
           <div className="glass-post sp-store-intro rounded-3xl border">
             <ChannelAvatar channel={{ name: store.name, color: "#FF6A00" }} />
             <h1>{store.name}</h1>
             <span className="sp-location">
-              <MapPin size={15} aria-hidden /> {store.neighborhood}
+              <MapPin size={15} aria-hidden /> {storeRegion(store)}
             </span>
             <p>{store.description}</p>
+            <PublicStoreAddress store={store} />
             <Availability store={store} />
             {demo && <p className="sp-demo">Loja demonstrativa</p>}
           </div>
@@ -83,7 +112,10 @@ export function Marketplace({ storeSlug }: { storeSlug?: string }) {
           {catalog.isPending ? (
             <p role="status">Carregando catálogo…</p>
           ) : catalog.isError ? (
-            <CatalogError retry={() => void catalog.refetch()} />
+            <CatalogError
+              missingSchema={catalog.missingSchema}
+              retry={() => void catalog.refetch()}
+            />
           ) : storeSlug && !store ? (
             <h1>Loja indisponível</h1>
           ) : (
@@ -136,7 +168,9 @@ export function StoreDirectory() {
   const catalog = useCatalog();
   const term = searchKey(search);
   const stores = (catalog.data?.stores ?? []).filter((store) =>
-    searchKey([store.name, store.neighborhood, store.description].join(" ")).includes(term),
+    searchKey(
+      [store.name, storeRegion(store), store.postal_code, store.description].join(" "),
+    ).includes(term),
   );
 
   return (
@@ -146,14 +180,22 @@ export function StoreDirectory() {
           <h1>Lojas</h1>
           {demo && <p className="sp-demo">Lojas demonstrativas</p>}
         </div>
+        <LocalCatalogNotice catalog={catalog} />
         <div className="sp-catalog-controls">
-          <SearchBox value={search} onChange={setSearch} label="Buscar lojas por nome ou bairro" />
+          <SearchBox
+            value={search}
+            onChange={setSearch}
+            label="Buscar lojas por nome, bairro ou cidade"
+          />
         </div>
         <div className="sp-feed">
           {catalog.isPending ? (
             <p role="status">Carregando lojas…</p>
           ) : catalog.isError ? (
-            <CatalogError retry={() => void catalog.refetch()} />
+            <CatalogError
+              missingSchema={catalog.missingSchema}
+              retry={() => void catalog.refetch()}
+            />
           ) : stores.length ? (
             stores.map((store) => (
               <article key={store.id} className="glass-post sp-card rounded-3xl border">
@@ -163,7 +205,7 @@ export function StoreDirectory() {
                     <ShopLink store={store} />
                   </h2>
                   <span className="sp-location">
-                    <MapPin size={15} aria-hidden /> {store.neighborhood}
+                    <MapPin size={15} aria-hidden /> {storeRegion(store)}
                   </span>
                   <p>{store.description}</p>
                   <Availability store={store} />
@@ -183,10 +225,69 @@ export function StoreDirectory() {
   );
 }
 
-function CatalogError({ retry }: { retry: () => void }) {
+function PublicStoreAddress({ store }: { store: Store }) {
+  const address =
+    store.street && store.street_number
+      ? [`${store.street}, ${store.street_number}`, store.address_complement]
+          .filter(Boolean)
+          .join(" · ")
+      : "";
+  const postalCode = store.postal_code?.replace(/^([0-9]{5})([0-9]{3})$/, "$1-$2");
+  const directions = new URL("https://www.google.com/maps/dir/");
+  directions.searchParams.set("api", "1");
+  directions.searchParams.set(
+    "destination",
+    [store.street, store.street_number, storeRegion(store), postalCode, "Brasil"]
+      .filter(Boolean)
+      .join(", "),
+  );
+
+  return (
+    <>
+      {address && (
+        <address className="grid gap-1 not-italic">
+          <span>
+            {address}
+            {postalCode && ` · CEP ${postalCode}`}
+          </span>
+          <a
+            className="sp-shop-link"
+            href={directions.href}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Como chegar <ArrowUpRight size={16} aria-hidden />
+          </a>
+        </address>
+      )}
+      {store.opening_hours && (
+        <p className="sp-location">
+          <Clock3 size={15} aria-hidden /> {store.opening_hours}
+        </p>
+      )}
+    </>
+  );
+}
+
+function LocalCatalogNotice({ catalog }: { catalog: ReturnType<typeof useCatalog> }) {
+  if (!catalog.usingLocalExamples) return null;
+
+  return (
+    <p className="sp-demo">
+      Catálogo demonstrativo. As tabelas do catálogo ainda não estão disponíveis no Supabase.{" "}
+      <button type="button" disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>
+        {catalog.isFetching ? "Consultando Supabase…" : "Tentar catálogo conectado"}
+      </button>
+    </p>
+  );
+}
+
+function CatalogError({ missingSchema, retry }: { missingSchema: boolean; retry: () => void }) {
   return (
     <p role="alert">
-      Não foi possível carregar o catálogo.{" "}
+      {missingSchema
+        ? "As tabelas do catálogo ainda não estão disponíveis no Supabase."
+        : "Não foi possível carregar o catálogo."}{" "}
       <button type="button" onClick={retry}>
         Tentar novamente
       </button>
@@ -242,7 +343,7 @@ function ProductCard({
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <ShopLink store={store} />
             <span className="sp-location">
-              <MapPin size={13} aria-hidden /> {store.neighborhood}
+              <MapPin size={13} aria-hidden /> {storeRegion(store)}
             </span>
           </div>
         )}

@@ -2,7 +2,13 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { demo, storepromoClient } from "@/lib/storepromo";
 import type { AdminStore } from "@/lib/storepromo";
-import { EmailAccess, SignOutButton, useMarketSession } from "./AccountAccess";
+import type { AdminRole } from "@/lib/storepromo-admin";
+import { isMissingAdminSchema, roleLabels, useStoreAdminRole } from "@/lib/storepromo-admin";
+import { AdminOverview } from "./AdminOverview";
+import { AdminPlatformSettings, AdminStoreSettingsForm } from "./AdminSettings";
+import { DemoAdmin } from "./DemoProfiles";
+import { AdminTeam } from "./AdminTeam";
+import { GoogleAccess, SignOutButton, useMarketSession } from "./AccountAccess";
 import { MarketFrame } from "./MarketFrame";
 
 const statuses = {
@@ -19,14 +25,7 @@ export function AdminPanel() {
       <main className="sp-container sp-seller">
         <section className="glass-post sp-form-panel rounded-3xl border">
           <h1>Administração</h1>
-          {demo ? (
-            <p>
-              Área restrita. Conecte o Supabase de homologação e autorize uma conta administrativa
-              para revisar as lojas.
-            </p>
-          ) : (
-            <AdminSession />
-          )}
+          {demo ? <DemoAdmin /> : <AdminSession />}
         </section>
       </main>
     </MarketFrame>
@@ -42,27 +41,36 @@ function AdminSession() {
   ) : session.user ? (
     <AdminGate key={session.user.id} userId={session.user.id} />
   ) : (
-    <EmailAccess
+    <GoogleAccess
       path="/admin"
-      description="Entre com um e-mail autorizado para administrar o StorePromo."
+      loginFailed={session.loginFailed}
+      description="Use uma conta Google autorizada para administrar o StorePromo."
     />
   );
 }
 
 function AdminGate({ userId }: { userId: string }) {
-  const permission = useQuery({
-    queryKey: ["storepromo", "admin-access", userId],
-    gcTime: 0,
-    queryFn: async () => {
-      const { data, error } = await storepromoClient().rpc("storepromo_is_admin");
-      if (error) throw error;
-      return data;
-    },
-  });
+  const permission = useStoreAdminRole(userId);
   return (
     <>
-      {permission.isFetching || permission.isPending ? (
+      {permission.isPending ? (
         <p role="status">Verificando acesso administrativo…</p>
+      ) : permission.isError && isMissingAdminSchema(permission.error) ? (
+        <section className="grid gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-4">
+          <h2>Ativação do painel pendente</h2>
+          <p role="status">
+            Sua conta Google está conectada. O painel será liberado quando a estrutura
+            administrativa estiver instalada no Supabase e seu acesso estiver autorizado.
+          </p>
+          <button
+            className="sp-outline w-fit"
+            type="button"
+            disabled={permission.isFetching}
+            onClick={() => void permission.refetch()}
+          >
+            {permission.isFetching ? "Verificando acesso…" : "Verificar novamente"}
+          </button>
+        </section>
       ) : permission.isError ? (
         <p role="alert">
           Não foi possível verificar o acesso.{" "}
@@ -71,18 +79,66 @@ function AdminGate({ userId }: { userId: string }) {
           </button>
         </p>
       ) : permission.data ? (
-        <ReviewQueue userId={userId} />
+        <AdminDashboard key={permission.data} role={permission.data} userId={userId} />
       ) : (
-        <p role="alert">Sua conta não tem acesso à administração do StorePromo.</p>
+        <p role="alert">
+          Sua conta Google está conectada. O acesso à administração do StorePromo precisa ser
+          autorizado.
+        </p>
       )}
       <SignOutButton />
     </>
   );
 }
 
-function ReviewQueue({ userId }: { userId: string }) {
+const sections = {
+  overview: "Visão geral",
+  stores: "Lojas",
+  team: "Equipe",
+  settings: "Configurações",
+};
+
+type Section = keyof typeof sections;
+const roleSections: Record<AdminRole, readonly Section[]> = {
+  owner: ["overview", "stores", "team", "settings"],
+  operations: ["stores"],
+  analyst: ["overview"],
+};
+
+function AdminDashboard({ role, userId }: { role: AdminRole; userId: string }) {
+  const allowed = roleSections[role];
+  const [section, setSection] = useState<Section>(role === "operations" ? "stores" : "overview");
+  return (
+    <>
+      <p className="text-sm">{roleLabels[role]}</p>
+      {allowed.length > 1 && (
+        <div className="sp-filters" role="group" aria-label="Seções da administração">
+          {allowed.map((entry) => (
+            <button
+              key={entry}
+              type="button"
+              aria-pressed={entry === section}
+              onClick={() => setSection(entry)}
+            >
+              {sections[entry]}
+            </button>
+          ))}
+        </div>
+      )}
+      {section === "overview" && (
+        <AdminOverview onReview={role === "owner" ? () => setSection("stores") : undefined} />
+      )}
+      {section === "stores" && <ReviewQueue userId={userId} canConfigure={role === "owner"} />}
+      {section === "team" && <AdminTeam userId={userId} />}
+      {section === "settings" && <AdminPlatformSettings />}
+    </>
+  );
+}
+
+function ReviewQueue({ userId, canConfigure }: { userId: string; canConfigure: boolean }) {
   const [status, setStatus] = useState<AdminStore["status"]>("pending");
   const [page, setPage] = useState(0);
+  const [configuredStore, setConfiguredStore] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const cache = useQueryClient();
@@ -121,6 +177,7 @@ function ReviewQueue({ userId }: { userId: string }) {
       );
       setPage(0);
       void cache.invalidateQueries({ queryKey: ["storepromo", "catalog"] });
+      void cache.invalidateQueries({ queryKey: ["storepromo", "admin-metrics"] });
     } catch {
       setMessage("Não foi possível confirmar a alteração. Confira o status atualizado da loja.");
     } finally {
@@ -186,6 +243,25 @@ function ReviewQueue({ userId }: { userId: string }) {
                         ? "Reativar"
                         : "Aprovar"}
                   </button>
+                  {canConfigure && (
+                    <>
+                      <button
+                        className="sp-outline"
+                        type="button"
+                        aria-expanded={configuredStore === store.id}
+                        onClick={() =>
+                          setConfiguredStore(configuredStore === store.id ? null : store.id)
+                        }
+                      >
+                        {configuredStore === store.id ? "Fechar configuração" : "Configurar loja"}
+                      </button>
+                      {configuredStore === store.id && (
+                        <div className="w-full">
+                          <AdminStoreSettingsForm key={store.id} storeId={store.id} />
+                        </div>
+                      )}
+                    </>
+                  )}
                 </li>
               ))}
             </ul>

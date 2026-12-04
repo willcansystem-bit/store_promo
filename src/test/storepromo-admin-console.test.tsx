@@ -1,0 +1,158 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AdminPanel } from "@/components/storepromo/AdminPanel";
+import { AdminStoreSettingsForm } from "@/components/storepromo/AdminSettings";
+import { BuyerAccount } from "@/components/storepromo/BuyerAccount";
+import type { AdminRole } from "@/lib/storepromo-admin";
+
+const mocked = vi.hoisted(() => ({ rpc: vi.fn(), navigate: vi.fn() }));
+const accountEmail = "staff@example.test";
+
+vi.mock("@/lib/storepromo", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/storepromo")>()),
+  demo: false,
+  storepromoClient: () => ({ rpc: mocked.rpc }),
+}));
+
+vi.mock("@/components/storepromo/AccountAccess", () => ({
+  useMarketSession: () => ({
+    status: "ready",
+    user: { id: "staff", email: accountEmail, email_confirmed_at: "2026-12-04T00:00:00Z" },
+  }),
+  GoogleAccess: () => null,
+  SignOutButton: () => null,
+}));
+
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  Navigate: (props: unknown) => {
+    mocked.navigate(props);
+    return null;
+  },
+  Link: ({ children, to }: { children: React.ReactNode; to: string }) => (
+    <a href={to}>{children}</a>
+  ),
+}));
+
+function mount(view: React.ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{view}</QueryClientProvider>);
+}
+
+function single<T>(data: T) {
+  return { single: async () => ({ data, error: null }) };
+}
+
+describe("Painel administrativo do StorePromo", () => {
+  beforeEach(() => {
+    mocked.rpc.mockReset();
+    mocked.navigate.mockReset();
+    vi.stubEnv("VITE_STOREPROMO_ADMIN_SETUP_EMAIL", "");
+  });
+
+  it.each([{ role: "owner" }, { role: "analyst" }] satisfies { role: AdminRole }[])(
+    "apresenta as seções que a função $role pode usar",
+    async ({ role }) => {
+      mocked.rpc.mockImplementation((name: string) => {
+        if (name === "storepromo_admin_role") return Promise.resolve({ data: role, error: null });
+        if (name === "storepromo_admin_metrics") {
+          return single({
+            total_stores: 1,
+            pending_stores: 1,
+            oldest_pending_at: null,
+            approved_stores: 0,
+            suspended_stores: 0,
+            published_products: 0,
+            stores_without_products: 0,
+            out_of_stock_products: 0,
+          });
+        }
+        throw new Error(name);
+      });
+      mount(<AdminPanel />);
+      expect(await screen.findByText("1 loja aguardando revisão")).toBeVisible();
+      if (role === "owner") {
+        expect(screen.getByRole("button", { name: "Equipe" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Configurações" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Abrir fila de aprovação" })).toBeVisible();
+      } else {
+        expect(screen.queryByRole("button", { name: "Equipe" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Configurações" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "Abrir fila de aprovação" })).toBeNull();
+      }
+    },
+  );
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each(["owner", "operations", "analyst"])(
+    "abre a administração automaticamente para a função %s",
+    async (role) => {
+      mocked.rpc.mockResolvedValue({ data: role, error: null });
+      mount(<BuyerAccount />);
+      await waitFor(() =>
+        expect(mocked.navigate).toHaveBeenCalledWith({ to: "/admin", replace: true }),
+      );
+    },
+  );
+
+  it.each([{ code: "PGRST202" }, null])(
+    "encaminha a conta indicada à administração durante a ativação (%j)",
+    async (error) => {
+      vi.stubEnv("VITE_STOREPROMO_ADMIN_SETUP_EMAIL", accountEmail);
+      mocked.rpc.mockResolvedValue({ data: null, error });
+      mount(<BuyerAccount />);
+      await waitFor(() =>
+        expect(mocked.navigate).toHaveBeenCalledWith({ to: "/admin", replace: true }),
+      );
+    },
+  );
+
+  it.each([{ code: "PGRST202" }, null])(
+    "mantém o comprador na conta quando nenhuma função é confirmada (%j)",
+    async (error) => {
+      mocked.rpc.mockResolvedValue({ data: null, error });
+      mount(<BuyerAccount />);
+      expect(await screen.findByText(accountEmail)).toBeVisible();
+      expect(mocked.navigate).not.toHaveBeenCalled();
+    },
+  );
+
+  it("exibe a ativação pendente no painel e mantém os controles protegidos", async () => {
+    vi.stubEnv("VITE_STOREPROMO_ADMIN_SETUP_EMAIL", accountEmail);
+    mocked.rpc.mockResolvedValue({ data: null, error: { code: "PGRST202" } });
+    mount(<AdminPanel />);
+    expect(
+      await screen.findByRole("heading", { name: "Ativação do painel pendente" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Configurações" })).toBeNull();
+    expect(mocked.rpc).toHaveBeenCalledExactlyOnceWith("storepromo_admin_role");
+  });
+
+  it("permite voltar à regra padrão sem salvar uma comissão igual a zero", async () => {
+    mocked.rpc.mockImplementation((name: string) => {
+      if (name === "storepromo_admin_store_settings")
+        return single({
+          commission_bps: 750,
+          default_commission_bps: 900,
+          revision: 3,
+          internal_note: "",
+        });
+      return Promise.resolve({ error: null });
+    });
+    mount(<AdminStoreSettingsForm storeId="loja-1" />);
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Usar comissão própria para esta loja" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Salvar configuração da loja" }));
+    await waitFor(() =>
+      expect(mocked.rpc).toHaveBeenCalledWith("storepromo_admin_update_store", {
+        p_store_id: "loja-1",
+        p_commission_bps: null,
+        p_internal_note: "",
+        p_revision: 3,
+      }),
+    );
+  });
+});
