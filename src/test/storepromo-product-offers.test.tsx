@@ -9,6 +9,7 @@ const mocked = vi.hoisted(() => ({
   eq: vi.fn(),
   select: vi.fn(),
   single: vi.fn(),
+  maybeSingle: vi.fn(),
 }));
 
 vi.mock("@/lib/storepromo", async (importOriginal) => ({
@@ -30,8 +31,9 @@ beforeEach(() => {
   mocked.readMerchantProducts.mockResolvedValue({ items: [item], offersAvailable: true });
   mocked.update.mockReturnValue({ eq: mocked.eq });
   mocked.eq.mockReturnValue({ eq: mocked.eq, select: mocked.select });
-  mocked.select.mockReturnValue({ single: mocked.single });
+  mocked.select.mockReturnValue({ single: mocked.single, maybeSingle: mocked.maybeSingle });
   mocked.single.mockResolvedValue({ error: null });
+  mocked.maybeSingle.mockResolvedValue({ error: null, data: { id: item.id } });
 });
 
 function openManager() {
@@ -68,6 +70,77 @@ it("valida o preço e salva a oferta no produto existente da própria loja", asy
       sale_price_cents: null,
     }),
   );
+});
+
+it("salva variantes com o estoque total e a revisão do produto", async () => {
+  mocked.readMerchantProducts.mockResolvedValue({
+    items: [{ ...item, inventory_revision: 2, variants: [] }],
+    offersAvailable: true,
+  });
+  openManager();
+
+  const row = await screen.findByRole("listitem");
+  fireEvent.click(within(row).getByText("Editar estoque e variantes"));
+  const add = within(row).getByRole("button", { name: "Adicionar variante" });
+  fireEvent.click(add);
+  fireEvent.click(add);
+  const first = within(within(row).getByRole("group", { name: "Variante 1" }));
+  const second = within(within(row).getByRole("group", { name: "Variante 2" }));
+  fireEvent.change(first.getByLabelText("Nome da variante"), { target: { value: "Em grãos" } });
+  fireEvent.change(second.getByLabelText("Nome da variante"), { target: { value: "EM GRÃOS " } });
+  const save = within(row).getByRole("button", { name: "Salvar estoque" });
+  fireEvent.click(save);
+  expect(screen.getByRole("alert")).toHaveTextContent("Informe um nome diferente");
+  expect(mocked.update).not.toHaveBeenCalled();
+
+  fireEvent.change(second.getByLabelText("Nome da variante"), { target: { value: "Moído" } });
+  fireEvent.change(first.getByLabelText("Quantidade da variante"), { target: { value: "6" } });
+  fireEvent.click(save);
+  expect(await screen.findByText("Estoque atualizado.")).toBeVisible();
+  expect(mocked.update).toHaveBeenCalledWith({
+    stock: 6,
+    variants: [
+      { id: expect.any(String), name: "Em grãos", stock: 6 },
+      { id: expect.any(String), name: "Moído", stock: 0 },
+    ],
+  });
+  expect(mocked.eq).toHaveBeenCalledWith("inventory_revision", 2);
+});
+
+it("não transfere automaticamente o saldo das variantes removidas", async () => {
+  mocked.readMerchantProducts.mockResolvedValue({
+    items: [
+      {
+        ...item,
+        inventory_revision: 2,
+        variants: [{ id: "beans", name: "Em grãos", stock: 10 }],
+      },
+    ],
+    offersAvailable: true,
+  });
+  openManager();
+
+  const row = await screen.findByRole("listitem");
+  fireEvent.click(within(row).getByText("Editar estoque e variantes"));
+  fireEvent.click(within(row).getByRole("button", { name: "Remover variante 1" }));
+  expect(within(row).getByLabelText("Quantidade em estoque")).toHaveValue(0);
+  fireEvent.click(within(row).getByRole("button", { name: "Salvar estoque" }));
+  expect(await screen.findByText("Estoque atualizado.")).toBeVisible();
+  expect(mocked.update).toHaveBeenCalledWith({ stock: 0, variants: [] });
+});
+
+it("avisa quando outra sessão atualiza o estoque durante a edição", async () => {
+  mocked.readMerchantProducts.mockResolvedValue({
+    items: [{ ...item, inventory_revision: 2, variants: [] }],
+    offersAvailable: true,
+  });
+  mocked.maybeSingle.mockResolvedValue({ error: null, data: null });
+  openManager();
+
+  const row = await screen.findByRole("listitem");
+  fireEvent.click(within(row).getByText("Editar estoque e variantes"));
+  fireEvent.click(within(row).getByRole("button", { name: "Salvar estoque" }));
+  expect(await screen.findByText(/O estoque mudou desde a abertura/)).toBeVisible();
 });
 
 it("continua exibindo produtos quando a migração de ofertas está pendente", async () => {

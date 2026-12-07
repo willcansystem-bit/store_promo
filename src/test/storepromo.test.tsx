@@ -39,6 +39,32 @@ function openMarketplace(storeSlug?: string) {
 }
 
 describe("Vitrine do StorePromo", () => {
+  it("alterna o tema da vitrine de forma independente da preferência editorial", () => {
+    const root = document.documentElement;
+    const initialTheme = root.getAttribute("data-storepromo-theme");
+    const initialClass = root.className;
+    const editorialTheme = localStorage.getItem("giro:theme");
+    const marketTheme = localStorage.getItem("storepromo:theme");
+    root.removeAttribute("data-storepromo-theme");
+    try {
+      openMarketplace();
+      const theme = screen.getByRole("button", { name: "Alternar tema" });
+      fireEvent.click(theme);
+      expect(root).toHaveAttribute("data-storepromo-theme", "dark");
+      expect(localStorage.getItem("storepromo:theme")).toBe("dark");
+      fireEvent.click(theme);
+      expect(root).toHaveAttribute("data-storepromo-theme", "light");
+      expect(localStorage.getItem("storepromo:theme")).toBe("light");
+      expect(root.className).toBe(initialClass);
+      expect(localStorage.getItem("giro:theme")).toBe(editorialTheme);
+    } finally {
+      if (initialTheme === null) root.removeAttribute("data-storepromo-theme");
+      else root.setAttribute("data-storepromo-theme", initialTheme);
+      if (marketTheme === null) localStorage.removeItem("storepromo:theme");
+      else localStorage.setItem("storepromo:theme", marketTheme);
+    }
+  });
+
   it("combina busca sem acentos com a modalidade e oferece o link da loja", () => {
     openMarketplace();
     expect(screen.getAllByRole("article")).toHaveLength(3);
@@ -64,7 +90,11 @@ describe("Vitrine do StorePromo", () => {
     expect(soldOut).toHaveTextContent("Arranjo da Estação");
     expect(soldOut).toHaveTextContent("Sem estoque");
     expect(soldOut).not.toHaveTextContent(/desconto/i);
-    expect(screen.getByText("17% de desconto")).toBeVisible();
+    expect(soldOut).not.toHaveAttribute("data-offer");
+    expect(screen.getByRole("link", { name: "Casa de Barro" }).closest("article")).not.toHaveAttribute(
+      "data-offer",
+    );
+    expect(screen.getByText("17% de desconto").closest("article")).toHaveAttribute("data-offer", "true");
 
     fireEvent.click(screen.getByRole("button", { name: "Casa e presentes" }));
     expect(screen.getAllByRole("article")).toHaveLength(2);
@@ -74,6 +104,29 @@ describe("Vitrine do StorePromo", () => {
     const offer = screen.getByRole("article");
     expect(offer).toHaveTextContent(/R\$\s*39,90/);
     expect(offer).toHaveTextContent(/R\$\s*32,90/);
+  });
+
+  it("encontra o produto pela variante e mostra a disponibilidade de cada opção", () => {
+    openMarketplace("cafe-da-esquina");
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "moido" } });
+    const card = screen.getByRole("article");
+    expect(card).toHaveTextContent("Café Especial 250 g");
+    const details = within(card).getByText("Ver opções").closest("details");
+    expect(details).not.toBeNull();
+    details!.open = true;
+    expect(within(card).getByText("Em grãos · Disponível")).toBeVisible();
+    expect(within(card).getByText("Moído · Esgotada")).toBeVisible();
+    expect(card).not.toHaveTextContent("Sem estoque");
+  });
+
+  it("anuncia os pontos no perfil da loja participante", () => {
+    openMarketplace("cafe-da-esquina");
+    const loyalty = screen.getByRole("region", { name: "Clube de Fidelidade" });
+    expect(loyalty).toHaveTextContent("Ganhe 5%");
+    expect(within(loyalty).getByRole("link", { name: "Consultar meus pontos" })).toHaveAttribute(
+      "href",
+      "/conta",
+    );
   });
 
   it("mostra o endereço, os horários e a rota no perfil público", () => {

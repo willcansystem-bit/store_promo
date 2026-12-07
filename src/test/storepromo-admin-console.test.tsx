@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminPanel } from "@/components/storepromo/AdminPanel";
+import { AdminLoyalty } from "@/components/storepromo/AdminLoyalty";
 import { AdminStoreSettingsForm } from "@/components/storepromo/AdminSettings";
 import { BuyerAccount } from "@/components/storepromo/BuyerAccount";
 import type { AdminRole } from "@/lib/storepromo-admin";
@@ -128,6 +129,56 @@ describe("Painel administrativo do StorePromo", () => {
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Configurações" })).toBeNull();
     expect(mocked.rpc).toHaveBeenCalledExactlyOnceWith("storepromo_admin_role");
+  });
+
+  it("limita a regra da loja a 10% e registra a compra com o desconto em centavos", async () => {
+    mocked.rpc.mockImplementation((name: string) => {
+      if (name === "storepromo_admin_loyalty_rule") return single({ earn_bps: 500, revision: 2 });
+      if (name === "storepromo_admin_record_loyalty_purchase")
+        return single({ discount_cents: 250, paid_cents: 1750, points_credited: 87 });
+      return Promise.resolve({ error: null });
+    });
+    mount(<AdminLoyalty storeId="loja-1" approved />);
+    const rate = await screen.findByLabelText("Percentual de pontos por compra (%)");
+    const save = screen.getByRole("button", { name: "Salvar regra de fidelidade" });
+    fireEvent.change(rate, { target: { value: "10,01" } });
+    fireEvent.click(save);
+    expect(screen.getByRole("alert")).toHaveTextContent("entre 0% e 10%");
+    expect(mocked.rpc).not.toHaveBeenCalledWith("storepromo_admin_save_loyalty_rule", expect.anything());
+
+    fireEvent.change(rate, { target: { value: "7,25" } });
+    fireEvent.click(save);
+    expect(await screen.findByText("Regra de fidelidade salva.")).toBeVisible();
+    expect(mocked.rpc).toHaveBeenCalledWith("storepromo_admin_save_loyalty_rule", {
+      p_store_id: "loja-1", p_earn_bps: 725, p_revision: 2,
+    });
+
+    const buyer = "11111111-1111-4111-8111-111111111111";
+    fireEvent.click(screen.getByText("Registrar compra confirmada"));
+    fireEvent.change(screen.getByLabelText("Código de fidelidade do cliente"), { target: { value: buyer } });
+    fireEvent.change(screen.getByLabelText("Referência da compra"), { target: { value: "Cupom-24" } });
+    fireEvent.change(screen.getByLabelText("Subtotal dos produtos antes do resgate (R$)"), { target: { value: "20,00" } });
+    fireEvent.change(screen.getByLabelText("Desconto com pontos aplicado (R$)"), { target: { value: "2,50" } });
+    fireEvent.click(screen.getByRole("button", { name: "Registrar compra" }));
+    expect(await screen.findByText(/Compra registrada. Pontos gerados 87/)).toBeVisible();
+    expect(mocked.rpc).toHaveBeenCalledWith("storepromo_admin_record_loyalty_purchase", {
+      p_store_id: "loja-1", p_buyer_id: buyer, p_receipt: "Cupom-24",
+      p_subtotal_cents: 2000, p_points_used: 250,
+    });
+  });
+
+  it("mostra o código do comprador e separa o saldo por loja", async () => {
+    mocked.rpc.mockImplementation((name: string) =>
+      Promise.resolve({ error: null, data: name === "storepromo_my_loyalty" ? [
+        { store_id: "a", store_name: "Café da Esquina", points: 650, can_redeem: true },
+        { store_id: "b", store_name: "Casa de Barro", points: 300, can_redeem: false },
+      ] : null }),
+    );
+    mount(<BuyerAccount />);
+    expect(await screen.findByLabelText("Seu código de fidelidade")).toHaveValue("staff");
+    expect(screen.getByText("Café da Esquina")).toBeVisible();
+    expect(screen.getByText(/650 pontos · R\$\s*6,50 em desconto/)).toBeVisible();
+    expect(screen.getByText(/300 pontos.*Resgate indisponível/)).toBeVisible();
   });
 
   it("permite voltar à regra padrão sem salvar uma comissão igual a zero", async () => {

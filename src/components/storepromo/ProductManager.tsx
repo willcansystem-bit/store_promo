@@ -5,6 +5,8 @@ import { brl, readMerchantProducts, storepromoClient } from "@/lib/storepromo";
 import type { ProductOfferFields } from "@/lib/storepromo";
 import { parsePrice, productCategories } from "@/lib/storepromo-offers";
 import type { ProductCategory } from "@/lib/storepromo-offers";
+import { ProductInventory } from "./ProductInventory";
+import type { Inventory } from "./ProductInventory";
 
 const bucket = "storepromo-product-photos";
 const maxBytes = 5 * 1024 * 1024;
@@ -186,6 +188,37 @@ export function ProductManager({ storeId }: { storeId: string }) {
     }
   }
 
+  async function saveInventory(id: string, revision: number, inventory: Inventory) {
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const { data, error } = await storepromoClient()
+        .from("storepromo_products")
+        .update(inventory)
+        .eq("id", id)
+        .eq("store_id", storeId)
+        .eq("inventory_revision", revision)
+        .select("id")
+        .maybeSingle();
+      if (error) throw error;
+      await Promise.all([
+        cache.invalidateQueries({ queryKey }),
+        cache.invalidateQueries({ queryKey: ["storepromo", "catalog"] }),
+      ]);
+      setMessage(
+        data
+          ? "Estoque atualizado."
+          : "O estoque mudou desde a abertura da edição. Confira os valores e tente novamente.",
+      );
+    } catch {
+      setMessage("Não foi possível confirmar a atualização do estoque.");
+      void cache.invalidateQueries({ queryKey });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="glass-post sp-form-panel rounded-3xl border">
       <h2>Produtos</h2>
@@ -244,7 +277,7 @@ export function ProductManager({ storeId }: { storeId: string }) {
         <p>Nenhum produto cadastrado.</p>
       ) : (
         <ul className="sp-product-list">
-          {products.data.items.map((product) => (
+          {products.data.items.map(({ inventory_revision: revision, ...product }) => (
             <li key={product.id}>
               <div>
                 <strong>{product.name}</strong>
@@ -255,6 +288,20 @@ export function ProductManager({ storeId }: { storeId: string }) {
                 </span>
                 {product.sale_price_cents != null && (
                   <p>Preço promocional {brl.format(product.sale_price_cents / 100)}</p>
+                )}
+                {revision !== undefined && (
+                  <details className="mt-2">
+                    <summary className="sp-shop-link cursor-pointer">
+                      Editar estoque e variantes
+                    </summary>
+                    <ProductInventory
+                      key={revision}
+                      stock={product.stock}
+                      variants={product.variants ?? []}
+                      busy={busy}
+                      onSave={(inventory) => void saveInventory(product.id, revision, inventory)}
+                    />
+                  </details>
                 )}
                 {products.data?.offersAvailable && (
                   <details className="mt-2">

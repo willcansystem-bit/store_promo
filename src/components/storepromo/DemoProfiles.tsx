@@ -6,12 +6,14 @@ import type { AdminRole } from "@/lib/storepromo-admin";
 import {
   getDemoMetrics,
   resetDemoStores,
+  saveDemoLoyaltyRate,
   saveDemoStoreRule,
   toggleDemoStoreStatus,
   useDemoStores,
 } from "@/lib/storepromo-demo";
 import { AdminIndicators } from "./AdminOverview";
 import { StoreRuleForm } from "./AdminSettings";
+import { LoyaltyRuleForm } from "./AdminLoyalty";
 
 const statusLabels = {
   approved: "Aprovada",
@@ -129,6 +131,18 @@ export function DemoAdmin() {
                   setMessage("Configuração salva nesta demonstração.");
                 }}
               />
+              <section aria-label="Clube de Fidelidade" className="mt-3 border-t pt-3">
+                <h4 className="font-semibold">Clube de Fidelidade</h4>
+                <LoyaltyRuleForm
+                  key={active.id + ":" + active.loyalty_earn_bps}
+                  current={{ earn_bps: active.loyalty_earn_bps ?? 0, revision: 0 }}
+                  onEdit={() => setMessage("")}
+                  save={async (bps) => {
+                    saveDemoLoyaltyRate(active.id, bps);
+                    setMessage("Regra de fidelidade salva nesta demonstração.");
+                  }}
+                />
+              </section>
             </div>
           )}
         </section>

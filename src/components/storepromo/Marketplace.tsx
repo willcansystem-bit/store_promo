@@ -22,6 +22,9 @@ import {
 } from "lucide-react";
 import { ChannelAvatar } from "@/components/giro/Brand";
 import { MarketFrame } from "./MarketFrame";
+import { StoreLoyalty } from "./StoreLoyalty";
+import { useCheckoutStore } from "@/lib/storepromo-checkout";
+import { ProductCheckout } from "./Checkout";
 import { getDemoCatalog, useDemoStores } from "@/lib/storepromo-demo";
 import { brl, demo, readCatalog, searchKey, storeRegion } from "@/lib/storepromo";
 import type { Product, Store } from "@/lib/storepromo";
@@ -29,9 +32,9 @@ import { getProductOffer, productCategories } from "@/lib/storepromo-offers";
 import type { ProductCategory } from "@/lib/storepromo-offers";
 
 const filters = [
-  { value: "all", label: "Todos os produtos" },
-  { value: "pickup", label: "Retirada na loja" },
-  { value: "delivery", label: "Entrega" },
+  { value: "all", label: "Todos", accessibleLabel: "Todos os produtos" },
+  { value: "pickup", label: "Retirada", accessibleLabel: "Retirada na loja" },
+  { value: "delivery", label: "Entrega", accessibleLabel: "Entrega" },
 ] as const;
 
 type Filter = (typeof filters)[number]["value"];
@@ -89,6 +92,7 @@ export function Marketplace({ storeSlug }: { storeSlug?: string }) {
   const [offersOnly, setOffersOnly] = useState(false);
   const catalog = useCatalog();
   const store = catalog.data?.stores.find((item) => item.slug === storeSlug);
+  const checkoutStore = useCheckoutStore(Boolean(store) && !catalog.usingLocalExamples);
   const stores = new Map(catalog.data?.stores.map((item) => [item.id, item]));
   const term = searchKey(search);
   const catalogEntries = (catalog.data?.products ?? []).flatMap((product) => {
@@ -111,6 +115,7 @@ export function Marketplace({ storeSlug }: { storeSlug?: string }) {
       [
         product.name,
         product.description,
+        ...(product.variants ?? []).map((variant) => variant.name),
         seller.name,
         storeRegion(seller),
         product.category ? productCategories[product.category] : "",
@@ -131,9 +136,22 @@ export function Marketplace({ storeSlug }: { storeSlug?: string }) {
             <ArrowLeft size={16} aria-hidden /> Voltar às lojas
           </Link>
         ) : (
-          <div className="sp-page-heading">
-            <h1>Vitrine de produtos</h1>
-            {demo && <p className="sp-demo">Vitrine demonstrativa · Produtos e lojas de exemplo</p>}
+          <div className="sp-hero">
+            <div className="sp-hero-content">
+              <h1>Descubra lojas locais</h1>
+              <Link to="/lojas" className="sp-hero-link">
+                Ver lojas <ArrowUpRight size={16} aria-hidden />
+              </Link>
+              {demo && <p className="sp-demo">Vitrine demonstrativa</p>}
+            </div>
+            <img
+              className="sp-hero-image"
+              src="/storepromo/vitrine.webp"
+              alt=""
+              width={1200}
+              height={800}
+              fetchPriority="high"
+            />
           </div>
         )}
         <LocalCatalogNotice catalog={catalog} />
@@ -147,19 +165,20 @@ export function Marketplace({ storeSlug }: { storeSlug?: string }) {
             <p>{store.description}</p>
             <PublicStoreAddress store={store} />
             <Availability store={store} />
+            <StoreLoyalty store={store} example={demo || catalog.usingLocalExamples} />
             {demo && <p className="sp-demo">Loja demonstrativa</p>}
           </div>
         )}
         <section aria-label="Catálogo">
           {catalog.isPending ? (
-            <p role="status">Carregando catálogo…</p>
+            <p className="sp-catalog-status" role="status">Carregando catálogo…</p>
           ) : catalog.isError ? (
             <CatalogError
               missingSchema={catalog.missingSchema}
               retry={() => void catalog.refetch()}
             />
           ) : storeSlug && !store ? (
-            <h1>Loja indisponível</h1>
+            <h1 className="sp-catalog-status">Loja indisponível</h1>
           ) : (
             <>
               <div className="sp-catalog-controls">
@@ -200,10 +219,11 @@ export function Marketplace({ storeSlug }: { storeSlug?: string }) {
                       </button>
                     )}
                     {!store &&
-                      filters.map(({ value, label }) => (
+                      filters.map(({ value, label, accessibleLabel }) => (
                         <button
                           key={value}
                           type="button"
+                          aria-label={accessibleLabel}
                           aria-pressed={filter === value}
                           onClick={() => setFilter(value)}
                         >
@@ -220,7 +240,13 @@ export function Marketplace({ storeSlug }: { storeSlug?: string }) {
                     : "Nenhum produto publicado por enquanto."}
                 </p>
               )}
-              {available.length > 0 && <ProductGrid entries={available} showStore={!store} />}
+              {available.length > 0 && (
+                <ProductGrid
+                  entries={available}
+                  showStore={!store}
+                  checkoutStore={checkoutStore ?? null}
+                />
+              )}
               {soldOut.length > 0 && (
                 <section className="sp-catalog-section" aria-label="Produtos esgotados">
                   <h2>Esgotados</h2>
@@ -268,9 +294,9 @@ export function StoreDirectory() {
             label="Buscar lojas por nome, bairro ou cidade"
           />
         </div>
-        <div className="sp-feed">
+        <div className="sp-feed sp-stores-grid">
           {catalog.isPending ? (
-            <p role="status">Carregando lojas…</p>
+            <p className="sp-catalog-status" role="status">Carregando lojas…</p>
           ) : catalog.isError ? (
             <CatalogError
               missingSchema={catalog.missingSchema}
@@ -353,7 +379,7 @@ function LocalCatalogNotice({ catalog }: { catalog: ReturnType<typeof useCatalog
   if (!catalog.usingLocalExamples) return null;
 
   return (
-    <p className="sp-demo">
+    <p className="sp-catalog-notice">
       Catálogo demonstrativo. As tabelas do catálogo ainda não estão disponíveis no Supabase.{" "}
       <button type="button" disabled={catalog.isFetching} onClick={() => void catalog.refetch()}>
         {catalog.isFetching ? "Consultando Supabase…" : "Tentar catálogo conectado"}
@@ -364,7 +390,7 @@ function LocalCatalogNotice({ catalog }: { catalog: ReturnType<typeof useCatalog
 
 function CatalogError({ missingSchema, retry }: { missingSchema: boolean; retry: () => void }) {
   return (
-    <p role="alert">
+    <p className="sp-catalog-status" role="alert">
       {missingSchema
         ? "As tabelas do catálogo ainda não estão disponíveis no Supabase."
         : "Não foi possível carregar o catálogo."}{" "}
@@ -398,9 +424,9 @@ function SearchBox({
   );
 }
 
-function ShopLink({ store }: { store: Store }) {
+function ShopLink({ store, className = "sp-shop-link" }: { store: Store; className?: string }) {
   return (
-    <Link className="sp-shop-link" to="/lojas/$slug" params={{ slug: store.slug }}>
+    <Link className={className} to="/lojas/$slug" params={{ slug: store.slug }}>
       {store.name} <ArrowUpRight size={15} aria-hidden />
     </Link>
   );
@@ -412,7 +438,11 @@ type CatalogEntry = {
   offer: ReturnType<typeof getProductOffer>;
 };
 
-function ProductGrid({ entries, showStore }: { entries: CatalogEntry[]; showStore: boolean }) {
+function ProductGrid({
+  entries,
+  showStore,
+  checkoutStore,
+}: { entries: CatalogEntry[]; showStore: boolean; checkoutStore?: string | null }) {
   return (
     <div className="sp-feed sp-product-grid">
       {entries.map(({ product, seller, offer }) => (
@@ -422,6 +452,7 @@ function ProductGrid({ entries, showStore }: { entries: CatalogEntry[]; showStor
           store={seller}
           offer={offer}
           showStore={showStore}
+          canCheckout={seller.id === checkoutStore && seller.pickup}
         />
       ))}
     </div>
@@ -433,14 +464,21 @@ function ProductCard({
   store,
   showStore,
   offer,
+  canCheckout,
 }: {
   product: Product;
   store: Store;
   showStore: boolean;
   offer: CatalogEntry["offer"];
+  canCheckout: boolean;
 }) {
+  const variants = product.variants ?? [];
   return (
-    <article className="glass-post sp-product-card rounded-3xl border">
+    <article
+      className="glass-post sp-product-card"
+      data-offer={offer ? "true" : undefined}
+      data-catalog={showStore ? "true" : undefined}
+    >
       <div className={`sp-card-image${product.stock <= 0 ? " sp-product-sold" : ""}`}>
         {product.image_url ? (
           <img src={product.image_url} alt="" loading="lazy" />
@@ -455,25 +493,40 @@ function ProductCard({
         )}
       </div>
       <div className="sp-card-content">
+        <div className="sp-product-heading">
+          <h3>{product.name}</h3>
+          <div className="sp-product-price">
+            <strong>{brl.format((offer?.price ?? product.price_cents) / 100)}</strong>
+            {offer && (
+              <s aria-label={`Preço normal ${brl.format(product.price_cents / 100)}`}>
+                {brl.format(product.price_cents / 100)}
+              </s>
+            )}
+          </div>
+        </div>
+        <p className="sp-product-description">{product.description}</p>
+        {variants.length > 0 && (
+          <details>
+            <summary className="sp-shop-link cursor-pointer">Ver opções</summary>
+            <ul className="mt-2 grid gap-1">
+              {variants.map((variant) => (
+                <li key={variant.id}>
+                  {variant.name} · {variant.stock > 0 ? "Disponível" : "Esgotada"}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        <Availability store={store} />
         {showStore && (
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <ShopLink store={store} />
+          <footer className="sp-product-footer">
             <span className="sp-location">
               <MapPin size={13} aria-hidden /> {storeRegion(store)}
             </span>
-          </div>
+            <ShopLink store={store} className="sp-product-action" />
+          </footer>
         )}
-        <h3>{product.name}</h3>
-        <p>{product.description}</p>
-        <div className="sp-product-price">
-          {offer && (
-            <s aria-label={`Preço normal ${brl.format(product.price_cents / 100)}`}>
-              {brl.format(product.price_cents / 100)}
-            </s>
-          )}
-          <strong>{brl.format((offer?.price ?? product.price_cents) / 100)}</strong>
-        </div>
-        <Availability store={store} />
+        {canCheckout && <ProductCheckout product={product} />}
       </div>
     </article>
   );

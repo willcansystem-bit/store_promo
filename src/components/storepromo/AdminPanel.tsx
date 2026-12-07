@@ -5,6 +5,7 @@ import type { AdminStore } from "@/lib/storepromo";
 import type { AdminRole } from "@/lib/storepromo-admin";
 import { isMissingAdminSchema, roleLabels, useStoreAdminRole } from "@/lib/storepromo-admin";
 import { AdminOverview } from "./AdminOverview";
+import { AdminLoyalty } from "./AdminLoyalty";
 import { AdminPlatformSettings, AdminStoreSettingsForm } from "./AdminSettings";
 import { DemoAdmin } from "./DemoProfiles";
 import { AdminTeam } from "./AdminTeam";
@@ -258,6 +259,7 @@ function ReviewQueue({ userId, canConfigure }: { userId: string; canConfigure: b
                       {configuredStore === store.id && (
                         <div className="w-full">
                           <AdminStoreSettingsForm key={store.id} storeId={store.id} />
+                          <AdminLoyalty storeId={store.id} approved={store.status === "approved"} />
                         </div>
                       )}
                     </>

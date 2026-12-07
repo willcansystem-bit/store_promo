@@ -18,6 +18,7 @@ const initialStores: readonly DemoStore[] = [
   {
     id: "cafe",
     slug: "cafe-da-esquina",
+    loyalty_earn_bps: 500,
     name: "Café da Esquina",
     description: "Cafés de torra artesanal para preparar em casa ou presentear.",
     neighborhood: "Centro",
@@ -38,7 +39,11 @@ const initialStores: readonly DemoStore[] = [
         id: "cafe-250",
         store_id: "cafe",
         name: "Café Especial 250 g",
-        description: "Café em grãos de torra média, com notas de chocolate e caramelo.",
+        description: "Café de torra média, com notas de chocolate e caramelo.",
+        variants: [
+          { id: "6e2e0fa6-12cd-4c8e-af9a-21d2a9784288", name: "Em grãos", stock: 15 },
+          { id: "36e961e8-134f-4b44-89d4-0be5f79025fd", name: "Moído", stock: 0 },
+        ],
         price_cents: 3990,
         sale_price_cents: 3290,
         category: "gastronomia",
@@ -211,6 +216,12 @@ export function saveDemoStoreRule(
         : entry,
     ),
   );
+}
+
+export function saveDemoLoyaltyRate(id: string, bps: number) {
+  updateStores(currentStores.map((store) =>
+    store.id === id ? { ...store, loyalty_earn_bps: bps } : store,
+  ));
 }
 
 export function getDemoCatalog(stores: readonly DemoStore[]) {

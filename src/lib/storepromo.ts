@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import type { ProductCategory } from "./storepromo-offers";
+import type { LoyaltyBalance, LoyaltyPurchase, LoyaltyRule } from "./storepromo-loyalty";
 import type {
   AdminMember,
   AdminMetrics,
@@ -26,6 +27,7 @@ export type Store = StoreLocation & {
   neighborhood: string;
   pickup: boolean;
   delivery: boolean;
+  loyalty_earn_bps?: number;
 };
 
 export type ProductOfferFields = {
@@ -33,7 +35,10 @@ export type ProductOfferFields = {
   sale_price_cents?: number | null;
 };
 
+export type ProductVariant = { id: string; name: string; stock: number };
+
 export type Product = ProductOfferFields & {
+  variants?: ProductVariant[];
   id: string;
   store_id: string;
   name: string;
@@ -64,15 +69,43 @@ type MarketplaceDatabase = {
         Relationships: [];
       };
       storepromo_products: {
-        Row: ProductRow & Required<ProductOfferFields> & { created_at: string };
+        Row: ProductRow &
+          Required<ProductOfferFields> & {
+            variants: ProductVariant[];
+            inventory_revision: number;
+            created_at: string;
+          };
         Insert: Omit<ProductRow, "id" | "active">;
-        Update: ProductOfferFields & { active?: boolean };
+        Update: ProductOfferFields & {
+          active?: boolean;
+          variants?: ProductVariant[];
+          stock?: number;
+        };
         Relationships: [];
       };
     };
     Views: Record<never, never>;
     Functions: {
       storepromo_admin_role: { Args: Record<PropertyKey, never>; Returns: AdminRole | null };
+      storepromo_admin_loyalty_rule: {
+        Args: { p_store_id: string };
+        Returns: LoyaltyRule[];
+      };
+      storepromo_admin_save_loyalty_rule: {
+        Args: { p_store_id: string; p_earn_bps: number; p_revision: number };
+        Returns: undefined;
+      };
+      storepromo_admin_record_loyalty_purchase: {
+        Args: {
+          p_store_id: string;
+          p_receipt: string;
+          p_buyer_id: string;
+          p_subtotal_cents: number;
+          p_points_used: number;
+        };
+        Returns: LoyaltyPurchase[];
+      };
+      storepromo_my_loyalty: { Args: Record<PropertyKey, never>; Returns: LoyaltyBalance[] };
       storepromo_admin_metrics: { Args: Record<PropertyKey, never>; Returns: AdminMetrics[] };
       storepromo_admin_platform_settings: {
         Args: Record<PropertyKey, never>;
@@ -158,18 +191,25 @@ function isMissingColumn(code?: string) {
 type MerchantProduct = Pick<
   Product,
   "id" | "name" | "price_cents" | "stock" | "category" | "sale_price_cents"
-> & { active: boolean };
+> & { active: boolean; variants?: ProductVariant[]; inventory_revision?: number };
 
 export async function readMerchantProducts(
   storeId: string,
 ): Promise<{ items: MerchantProduct[]; offersAvailable: boolean }> {
   const table = storepromoClient().from("storepromo_products");
   const current = await table
-    .select(`${merchantProductFields},${offerFields}`)
+    .select(`${merchantProductFields},${offerFields},variants,inventory_revision`)
     .eq("store_id", storeId)
     .order("name");
   if (!current.error) return { items: current.data, offersAvailable: true };
   if (!isMissingColumn(current.error.code)) throw current.error;
+
+  const withOffers = await table
+    .select(`${merchantProductFields},${offerFields}`)
+    .eq("store_id", storeId)
+    .order("name");
+  if (!withOffers.error) return { items: withOffers.data, offersAvailable: true };
+  if (!isMissingColumn(withOffers.error.code)) throw withOffers.error;
 
   const legacy = await table.select(merchantProductFields).eq("store_id", storeId).order("name");
   if (legacy.error) throw legacy.error;
@@ -179,13 +219,17 @@ export async function readMerchantProducts(
 async function readPublicProducts() {
   const table = storepromoClient().from("storepromo_products");
   const current = await table
+    .select(`${productFields},${offerFields},variants`)
+    .eq("active", true)
+    .order("name");
+  if (!isMissingColumn(current.error?.code)) return current;
+
+  const withOffers = await table
     .select(`${productFields},${offerFields}`)
     .eq("active", true)
     .order("name");
-  if (isMissingColumn(current.error?.code)) {
-    return table.select(productFields).eq("active", true).order("name");
-  }
-  return current;
+  if (!isMissingColumn(withOffers.error?.code)) return withOffers;
+  return table.select(productFields).eq("active", true).order("name");
 }
 
 export async function readSellerProfile() {

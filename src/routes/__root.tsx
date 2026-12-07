@@ -18,7 +18,17 @@ import { AuthProvider } from "@/hooks/useAuth";
 import { AppShell } from "@/components/giro/AppShell";
 import { Toaster } from "@/components/ui/sonner";
 
-const THEME_SCRIPT = `try{var t=localStorage.getItem('giro:theme')||'dark';var d=t==='dark'||(t==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d)}catch(e){}`;
+const THEME_SCRIPT = `
+  try {
+    const theme = localStorage.getItem('giro:theme') || 'dark';
+    const dark = theme === 'dark' ||
+      (theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.classList.toggle('dark', dark);
+    if (localStorage.getItem('storepromo:theme') === 'dark') {
+      document.documentElement.dataset.storepromoTheme = 'dark';
+    }
+  } catch {}
+`;
 
 function NotFoundComponent() {
   return (

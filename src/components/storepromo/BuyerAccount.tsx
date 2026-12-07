@@ -6,6 +6,8 @@ import { isMissingAdminSchema, useStoreAdminRole } from "@/lib/storepromo-admin"
 import { demo } from "@/lib/storepromo";
 import { GoogleAccess, SignOutButton, useMarketSession } from "./AccountAccess";
 import { MarketFrame } from "./MarketFrame";
+import { LoyaltyWallet } from "./LoyaltyWallet";
+import { BuyerCheckoutOrders } from "./Checkout";
 
 export function BuyerAccount() {
   return demo ? (
@@ -93,6 +95,8 @@ function AccountDestination({ user }: { user: User }) {
   return (
     <AccountPage>
       <p>{user.email}</p>
+      <BuyerCheckoutOrders buyerId={user.id} />
+      <LoyaltyWallet buyerId={user.id} />
       <SignOutButton />
     </AccountPage>
   );

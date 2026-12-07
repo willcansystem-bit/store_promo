@@ -17,9 +17,11 @@ const navigation = {
 type Area = keyof typeof navigation;
 
 function toggleTheme() {
-  const dark = document.documentElement.classList.toggle("dark");
+  const page = document.documentElement;
+  const theme = page.dataset["storepromoTheme"] === "dark" ? "light" : "dark";
+  page.dataset["storepromoTheme"] = theme;
   try {
-    localStorage.setItem("giro:theme", dark ? "dark" : "light");
+    localStorage.setItem("storepromo:theme", theme);
   } catch {
     // The active page can still change theme when browser storage is unavailable.
   }
@@ -27,45 +29,39 @@ function toggleTheme() {
 
 export function MarketFrame({ children, area = "buyer" }: { children: ReactNode; area?: Area }) {
   return (
-    <div className="sp-market mx-auto flex min-h-screen justify-center bg-app-surround">
-      <div className="giro-surface min-h-screen w-full max-w-[640px] border-x border-border bg-background pb-24 shadow-xl">
-        <header className="glass sticky top-0 z-30 border-b">
-          <div className="flex h-14 items-center justify-between gap-3 px-4">
-            <Link
-              to="/"
-              aria-label="StorePromo — início"
-              className="inline-flex text-2xl font-black tracking-tight"
-            >
-              Store<span className="text-primary">Promo</span>
+    <div className="sp-market">
+      <div className="sp-surface">
+        <header className="sp-header">
+          <div className="sp-header-content">
+            <Link to="/" aria-label="StorePromo — início" className="sp-brand">
+              <Store className="sp-brand-icon" aria-hidden="true" />
+              <span>
+                Store<span className="sp-brand-accent">Promo</span>
+              </span>
             </Link>
             {area !== "buyer" && (
-              <span className="ml-auto text-xs font-semibold text-muted-foreground">
-                {area === "admin" ? "Administração" : "Lojista"}
-              </span>
+              <span className="sp-area">{area === "admin" ? "Administração" : "Lojista"}</span>
             )}
             <button
               type="button"
               aria-label="Alternar tema"
               onClick={toggleTheme}
-              className="rounded-full border border-border bg-card/45 p-2.5 hover:border-primary/35"
+              className="sp-theme"
             >
-              <Moon className="size-5 dark:hidden" aria-hidden="true" />
-              <Sun className="hidden size-5 dark:block" aria-hidden="true" />
+              <Moon className="sp-theme-moon" size={18} aria-hidden="true" />
+              <Sun className="sp-theme-sun" size={18} aria-hidden="true" />
             </button>
           </div>
         </header>
         {children}
       </div>
-      <nav
-        aria-label="Navegação inferior"
-        className={`glass glass-dock fixed bottom-2 left-1/2 z-40 grid w-[calc(100%_-_1rem)] max-w-[624px] -translate-x-1/2 gap-1 rounded-full border p-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] ${area === "buyer" ? "grid-cols-3" : "grid-cols-2"}`}
-      >
+      <nav aria-label="Navegação inferior" className="sp-dock" data-area={area}>
         {navigation[area].map(({ to, label, icon: Icon }) => (
           <Link
             key={to}
             to={to}
             activeOptions={{ exact: to !== "/lojas", includeSearch: false }}
-            className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-full border border-transparent px-1 text-xs text-muted-foreground hover:bg-card/50 hover:text-foreground data-[status=active]:border-primary/30 data-[status=active]:bg-primary/12 data-[status=active]:text-foreground"
+            className="sp-dock-link"
           >
             <Icon className="size-5" aria-hidden="true" />
             {label}

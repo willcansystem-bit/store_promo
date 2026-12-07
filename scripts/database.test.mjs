@@ -1314,6 +1314,207 @@ test("StorePromo protege cadastros, produtos e pastas das lojas", async (context
         { category: "gastronomia", sale_price_cents: null },
       ]);
     });
+
+    await context.test("calcula o estoque das variantes e protege alterações concorrentes", async () => {
+      await db.exec("reset role");
+      await db.exec(
+        await readFile(
+          new URL(
+            "../supabase/migrations/202612070001_storepromo_product_variants.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+      await identity(owner);
+      const readInventory =
+        "select stock, variants, inventory_revision from public.storepromo_products where id=$1";
+      const updateInventory = `
+        update public.storepromo_products
+        set variants=$2::jsonb, stock=$3
+        where id=$1 and inventory_revision=$4
+        returning stock, variants, inventory_revision
+      `;
+      const [existing] = (await db.query(readInventory, [product.id])).rows;
+      assert.deepEqual(existing.variants, []);
+      assert.equal(existing.inventory_revision, 0);
+
+      const options = [
+        { id: "6e2e0fa6-12cd-4c8e-af9a-21d2a9784288", name: "Em grãos", stock: 4 },
+        { id: "36e961e8-134f-4b44-89d4-0be5f79025fd", name: "Moído", stock: 0 },
+      ];
+      for (const invalid of [
+        [{ ...options[0], stock: -1 }],
+        [{ ...options[0], stock: 1.5 }],
+        [{ ...options[0], stock: 1000000 }, { ...options[1], stock: 1 }],
+        [options[0], { ...options[1], name: "EM GRÃOS" }],
+        [options[0], { ...options[1], id: options[0].id }],
+        { ...options[0] },
+      ]) {
+        await assert.rejects(db.query(updateInventory, [product.id, JSON.stringify(invalid), 0, 0]), {
+          code: "23514",
+        });
+      }
+
+      const payload = JSON.stringify(options);
+      await identity(other);
+      assert.equal((await db.query(updateInventory, [product.id, payload, 99, 0])).rows.length, 0);
+      await identity(owner);
+      assert.deepEqual((await db.query(updateInventory, [product.id, payload, 99, 0])).rows, [
+        { stock: 4, variants: options, inventory_revision: 1 },
+      ]);
+      assert.equal((await db.query(updateInventory, [product.id, "[]", 1, 0])).rows.length, 0);
+
+      await identity("", "anon");
+      const publicInventory = "select stock, variants from public.storepromo_products where id=$1";
+      assert.deepEqual((await db.query(publicInventory, [product.id])).rows, [
+        { stock: 4, variants: options },
+      ]);
+      await assert.rejects(db.query(readInventory, [product.id]), { code: "42501" });
+
+      await identity(owner);
+      await db.query("update public.storepromo_products set active=false where id=$1", [
+        product.id,
+      ]);
+      await identity("", "anon");
+      assert.equal((await db.query(publicInventory, [product.id])).rows.length, 0);
+      await identity(owner);
+      assert.deepEqual((await db.query(updateInventory, [product.id, "[]", 2, 1])).rows, [
+        { stock: 2, variants: [], inventory_revision: 2 },
+      ]);
+    });
+
+    await context.test("acumula e resgata pontos por loja em compras confirmadas", async () => {
+      await db.exec("reset role");
+      await db.exec(
+        await readFile(
+          new URL("../supabase/migrations/202612070002_storepromo_loyalty.sql", import.meta.url),
+          "utf8",
+        ),
+      );
+      const otherStore = (await db.query(
+        "insert into public.storepromo_stores (owner_id, slug, name, description, neighborhood, status) values ($1, 'outra-loja', 'Outra Loja', 'Catálogo local', 'Centro', 'approved') returning id",
+        [other],
+      )).rows[0].id;
+      const readRule = (shop) => db.query("select * from public.storepromo_admin_loyalty_rule($1)", [shop]);
+      const saveRule = (shop, bps, revision) => db.query(
+        "select public.storepromo_admin_save_loyalty_rule($1,$2,$3)", [shop, bps, revision],
+      );
+      const record = async (shop, receipt, buyer, cents, spent = 0) => (
+        await db.query("select * from public.storepromo_admin_record_loyalty_purchase($1,$2,$3,$4,$5)", [
+          shop, receipt, buyer, cents, spent,
+        ])
+      ).rows[0];
+      const wallet = () => db.query("select * from public.storepromo_my_loyalty()");
+
+      await identity("", "anon");
+      await assert.rejects(wallet(), { code: "42501" });
+      await identity(owner);
+      await assert.rejects(saveRule(store.id, 500, 0), { code: "42501" });
+      await assert.rejects(record(store.id, "A1", owner, 10000), { code: "42501" });
+      await assert.rejects(db.query("select * from public.storepromo_loyalty_purchases"), {
+        code: "42501",
+      });
+
+      await identity(operator);
+      assert.deepEqual((await readRule(store.id)).rows, [{ earn_bps: 0, revision: 0 }]);
+      await assert.rejects(record(store.id, "A1", owner, 10000), { code: "23514" });
+      await assert.rejects(saveRule(store.id, 1001, 0), { code: "23514" });
+      await saveRule(store.id, 1000, 0);
+      await saveRule(otherStore, 500, 0);
+      await assert.rejects(saveRule(store.id, 500, 0), { code: "40001" });
+      assert.deepEqual(await record(store.id, " A1 ", owner, 10009), {
+        discount_cents: 0, points_credited: 1000, paid_cents: 10009,
+      });
+      await assert.rejects(record(store.id, "a1", other, 10009), { code: "23505" });
+      await assert.rejects(record(otherStore, "a1", owner, 10009, 100), { code: "23514" });
+      assert.deepEqual(await record(otherStore, "a1", owner, 10009), {
+        discount_cents: 0, points_credited: 500, paid_cents: 10009,
+      });
+      await assert.rejects(record(store.id, "a2", other, 1500, 500), { code: "23514" });
+      await assert.rejects(record(store.id, "a2", owner, 1500, 1001), { code: "23514" });
+      assert.deepEqual(await record(store.id, "a2", owner, 2500, 1000), {
+        discount_cents: 1000, points_credited: 150, paid_cents: 1500,
+      });
+
+      await saveRule(store.id, 0, 1);
+      assert.deepEqual(await record(store.id, "a1", owner, 10009), {
+        discount_cents: 0, points_credited: 1000, paid_cents: 10009,
+      });
+      assert.deepEqual(await record(store.id, "a3", owner, 500, 100), {
+        discount_cents: 100, points_credited: 0, paid_cents: 400,
+      });
+      await assert.rejects(record(store.id, "a4", owner, 500, 100), { code: "23514" });
+
+      await identity("", "anon");
+      assert.deepEqual(
+        (await db.query("select loyalty_earn_bps from public.storepromo_stores where id=$1", [otherStore])).rows,
+        [{ loyalty_earn_bps: 500 }],
+      );
+      await identity(owner);
+      assert.deepEqual((await wallet()).rows, [
+        { store_id: store.id, store_name: "Minha Loja", points: 50, can_redeem: true },
+        { store_id: otherStore, store_name: "Outra Loja", points: 500, can_redeem: true },
+      ]);
+      await identity(other);
+      assert.deepEqual((await wallet()).rows, []);
+
+      await identity(operator);
+      await review(otherStore, "approved", "suspended");
+      await assert.rejects(record(otherStore, "a2", owner, 1000, 100), { code: "23514" });
+      await identity(owner);
+      assert.equal((await wallet()).rows[1].can_redeem, false);
+    });
+
+    await context.test("reserva o estoque e baixa uma vez após o pagamento do pedido", async () => {
+      await db.exec("reset role; create role service_role bypassrls;");
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/202612070003_storepromo_checkout.sql", import.meta.url),
+        "utf8",
+      ));
+      await identity(owner);
+      await db.query(
+        "update public.storepromo_products set active=true, stock=2, sale_price_cents=1500 where id=$1",
+        [product.id],
+      );
+      const reserve = async (buyer, quantity, variant = null) => (await db.query(
+        "select * from public.storepromo_reserve_checkout($1,$2,$3,$4,$5,$6)",
+        [buyer, store.id, product.id, variant, quantity, "1234"],
+      )).rows[0];
+      const sync = (orderId, status, total, reference = "ORD00001", update = "2026-12-07T12:00:00Z") =>
+        db.query("select public.storepromo_sync_checkout($1,$2,$3,$4,$5,$6)",
+          [orderId, reference, "1234", total, status, update],
+        );
+      await assert.rejects(reserve(owner, 2), { code: "42501" });
+      await identity("", "service_role");
+      const first = await reserve(owner, 2);
+      assert.equal(first.total_cents, 3000);
+      assert.equal((await reserve(owner, 2)).id, first.id);
+      await assert.rejects(reserve(other, 1), { code: "23514" });
+      await assert.rejects(sync(first.id, "paid", 2900), { code: "23514" });
+      await sync(first.id, "paid", 3000);
+      await sync(first.id, "paid", 3000);
+      await sync(first.id, "pending", 3000, "ORD00001", "2026-12-07T11:59:00Z");
+      assert.equal((await db.query("select status from public.storepromo_checkout_orders where id=$1", [first.id])).rows[0].status, "paid");
+      await assert.rejects(reserve(other, 1), { code: "23514" });
+      await identity(owner);
+      assert.equal((await db.query("select stock from public.storepromo_products where id=$1", [product.id])).rows[0].stock, 0);
+      await assert.rejects(db.query("select * from public.storepromo_checkout_orders"), { code: "42501" });
+
+      const variant = { id: "6e2e0fa6-12cd-4c8e-af9a-21d2a9784288", name: "Em grãos", stock: 3 };
+      await db.query("update public.storepromo_products set variants=$2::jsonb where id=$1", [product.id, JSON.stringify([variant])]);
+      await identity("", "service_role");
+      await assert.rejects(reserve(owner, 2), { code: "22023" });
+      const waiting = await reserve(owner, 2, variant.id);
+      await assert.rejects(reserve(other, 2, variant.id), { code: "23514" });
+      await sync(waiting.id, "canceled", 3000, "ORD00002");
+      const second = await reserve(other, 2, variant.id);
+      await sync(second.id, "paid", 3000, "ORD00003");
+      await identity(owner);
+      assert.deepEqual((await db.query("select stock, variants from public.storepromo_products where id=$1", [product.id])).rows[0], {
+        stock: 1, variants: [{ ...variant, stock: 1 }],
+      });
+    });
   } finally {
     await db.close();
   }
