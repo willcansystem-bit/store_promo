@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
-import type { ProductCategory } from "./storepromo-offers";
+import type { BuyerProfileDetails } from "./storepromo-buyer";
+import type { DailyPromotionFields, ProductCategory } from "./storepromo-offers";
 import type { LoyaltyBalance, LoyaltyPurchase, LoyaltyRule } from "./storepromo-loyalty";
 import type {
   AdminMember,
@@ -30,7 +31,7 @@ export type Store = StoreLocation & {
   loyalty_earn_bps?: number;
 };
 
-export type ProductOfferFields = {
+export type ProductOfferFields = DailyPromotionFields & {
   category?: ProductCategory | null;
   sale_price_cents?: number | null;
 };
@@ -38,6 +39,7 @@ export type ProductOfferFields = {
 export type ProductVariant = { id: string; name: string; stock: number };
 
 export type Product = ProductOfferFields & {
+  made_to_order?: boolean;
   variants?: ProductVariant[];
   id: string;
   store_id: string;
@@ -62,6 +64,12 @@ type ProductRow = Omit<Product, "image_url"> & { image_path: string | null; acti
 type MarketplaceDatabase = {
   public: {
     Tables: {
+      storepromo_buyer_profiles: {
+        Row: BuyerProfileDetails & { user_id: string };
+        Insert: BuyerProfileDetails & { user_id?: string };
+        Update: BuyerProfileDetails;
+        Relationships: [];
+      };
       storepromo_stores: {
         Row: Registration & { owner_id: string; created_at: string };
         Insert: StoreDetails & { owner_id: string; slug: string };
@@ -73,6 +81,7 @@ type MarketplaceDatabase = {
           Required<ProductOfferFields> & {
             variants: ProductVariant[];
             inventory_revision: number;
+            made_to_order: boolean;
             created_at: string;
           };
         Insert: Omit<ProductRow, "id" | "active">;
@@ -80,6 +89,7 @@ type MarketplaceDatabase = {
           active?: boolean;
           variants?: ProductVariant[];
           stock?: number;
+          made_to_order?: boolean;
         };
         Relationships: [];
       };
@@ -190,13 +200,45 @@ function isMissingColumn(code?: string) {
 
 type MerchantProduct = Pick<
   Product,
-  "id" | "name" | "price_cents" | "stock" | "category" | "sale_price_cents"
-> & { active: boolean; variants?: ProductVariant[]; inventory_revision?: number };
+  "id" | "name" | "price_cents" | "stock" | "category" | "sale_price_cents" | "made_to_order"
+> & DailyPromotionFields & { active: boolean; variants?: ProductVariant[]; inventory_revision?: number };
 
-export async function readMerchantProducts(
+async function readDailyPromotions(storeId?: string) {
+  const query = storepromoClient()
+    .from("storepromo_products")
+    .select("id,promotion_date,promotion_label")
+    .not("promotion_date", "is", null);
+  const result = await (storeId ? query.eq("store_id", storeId) : query.eq("active", true));
+  if (isMissingColumn(result.error?.code)) return null;
+  if (result.error) throw result.error;
+  return new Map(result.data.map(({ id, ...promotion }) => [id, promotion]));
+}
+
+export async function readMerchantProducts(storeId: string) {
+  const [products, promotions] = await Promise.all([
+    readMerchantProductsWithStock(storeId),
+    readDailyPromotions(storeId),
+  ]);
+  return {
+    ...products,
+    dailyPromotionsAvailable: promotions !== null,
+    items: products.items.map((product) => ({ ...product, ...promotions?.get(product.id) })),
+  };
+}
+
+async function readMerchantProductsWithStock(
   storeId: string,
-): Promise<{ items: MerchantProduct[]; offersAvailable: boolean }> {
+): Promise<{ items: MerchantProduct[]; offersAvailable: boolean; madeToOrderAvailable?: boolean }> {
   const table = storepromoClient().from("storepromo_products");
+  const withAvailability = await table
+    .select(`${merchantProductFields},${offerFields},variants,inventory_revision,made_to_order`)
+    .eq("store_id", storeId)
+    .order("name");
+  if (!withAvailability.error) {
+    return { items: withAvailability.data, offersAvailable: true, madeToOrderAvailable: true };
+  }
+  if (!isMissingColumn(withAvailability.error.code)) throw withAvailability.error;
+
   const current = await table
     .select(`${merchantProductFields},${offerFields},variants,inventory_revision`)
     .eq("store_id", storeId)
@@ -218,6 +260,12 @@ export async function readMerchantProducts(
 
 async function readPublicProducts() {
   const table = storepromoClient().from("storepromo_products");
+  const withAvailability = await table
+    .select(`${productFields},${offerFields},variants,made_to_order`)
+    .eq("active", true)
+    .order("name");
+  if (!isMissingColumn(withAvailability.error?.code)) return withAvailability;
+
   const current = await table
     .select(`${productFields},${offerFields},variants`)
     .eq("active", true)
@@ -257,7 +305,11 @@ async function readPublicStores() {
 
 export async function readCatalog(): Promise<{ stores: Store[]; products: Product[] }> {
   const db = storepromoClient();
-  const [stores, products] = await Promise.all([readPublicStores(), readPublicProducts()]);
+  const [stores, products, promotions] = await Promise.all([
+    readPublicStores(),
+    readPublicProducts(),
+    readDailyPromotions(),
+  ]);
   if (stores.error) throw stores.error;
   if (products.error) throw products.error;
 
@@ -268,6 +320,7 @@ export async function readCatalog(): Promise<{ stores: Store[]; products: Produc
       .filter((product) => publicStores.has(product.store_id))
       .map(({ image_path, ...product }) => ({
         ...product,
+        ...promotions?.get(product.id),
         image_url: image_path
           ? db.storage.from("storepromo-product-photos").getPublicUrl(image_path).data.publicUrl
           : null,

@@ -72,6 +72,36 @@ it("valida o preço e salva a oferta no produto existente da própria loja", asy
   );
 });
 
+it("grava a data e o selo do lojista e limpa os dois ao desmarcar a promoção", async () => {
+  mocked.readMerchantProducts.mockResolvedValue({
+    items: [item], offersAvailable: true, dailyPromotionsAvailable: true,
+  });
+  openManager();
+  const row = within(await screen.findByRole("listitem"));
+  fireEvent.click(row.getByText("Editar categoria e oferta"));
+  const toggle = row.getByRole("checkbox", { name: "Promoção do dia" });
+  const save = row.getByRole("button", { name: "Salvar oferta" });
+  fireEvent.click(toggle);
+  fireEvent.change(row.getByLabelText("Dia da promoção"), { target: { value: "" } });
+  fireEvent.click(save);
+  expect(await screen.findByText(/Escolha o dia da promoção/)).toBeVisible();
+  expect(mocked.update).not.toHaveBeenCalled();
+  fireEvent.change(row.getByLabelText("Dia da promoção"), { target: { value: "2026-12-09" } });
+  fireEvent.change(row.getByLabelText("Texto do selo (opcional)"), {
+    target: { value: "  Especial da casa  " },
+  });
+  fireEvent.click(save);
+  expect(await screen.findByText("Categoria e oferta atualizadas.")).toBeVisible();
+  expect(mocked.update).toHaveBeenLastCalledWith(expect.objectContaining({
+    promotion_date: "2026-12-09", promotion_label: "Especial da casa",
+  }));
+  fireEvent.click(toggle);
+  fireEvent.click(save);
+  await waitFor(() => expect(mocked.update).toHaveBeenLastCalledWith(expect.objectContaining({
+    promotion_date: null, promotion_label: null,
+  })));
+});
+
 it("salva variantes com o estoque total e a revisão do produto", async () => {
   mocked.readMerchantProducts.mockResolvedValue({
     items: [{ ...item, inventory_revision: 2, variants: [] }],
@@ -127,6 +157,27 @@ it("não transfere automaticamente o saldo das variantes removidas", async () =>
   fireEvent.click(within(row).getByRole("button", { name: "Salvar estoque" }));
   expect(await screen.findByText("Estoque atualizado.")).toBeVisible();
   expect(mocked.update).toHaveBeenCalledWith({ stock: 0, variants: [] });
+});
+
+it("marca um produto feito sob pedido sem exigir estoque e preserva os nomes das variantes", async () => {
+  const variant = { id: "beans", name: "Em grãos", stock: 10 };
+  mocked.readMerchantProducts.mockResolvedValue({
+    items: [{ ...item, inventory_revision: 2, variants: [variant] }],
+    offersAvailable: true,
+    madeToOrderAvailable: true,
+  });
+  openManager();
+  const row = await screen.findByRole("listitem");
+  fireEvent.click(within(row).getByText("Editar estoque e variantes"));
+  fireEvent.click(within(row).getByRole("checkbox", { name: "Feito sob pedido" }));
+  expect(within(row).getByLabelText("Quantidade da variante")).toBeDisabled();
+  fireEvent.click(within(row).getByRole("button", { name: "Salvar estoque" }));
+  expect(await screen.findByText("Estoque atualizado.")).toBeVisible();
+  expect(mocked.update).toHaveBeenCalledWith({
+    stock: 0,
+    variants: [{ ...variant, stock: 0 }],
+    made_to_order: true,
+  });
 });
 
 it("avisa quando outra sessão atualiza o estoque durante a edição", async () => {

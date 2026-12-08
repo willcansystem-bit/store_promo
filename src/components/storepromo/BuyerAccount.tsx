@@ -7,15 +7,16 @@ import { demo } from "@/lib/storepromo";
 import { GoogleAccess, SignOutButton, useMarketSession } from "./AccountAccess";
 import { MarketFrame } from "./MarketFrame";
 import { LoyaltyWallet } from "./LoyaltyWallet";
-import { BuyerCheckoutOrders } from "./Checkout";
+import { demoBuyerId } from "@/lib/storepromo-buyer";
+import { BuyerProfile } from "./BuyerProfile";
+import { BuyerCheckoutOrders, DemoCheckoutOrders } from "./Checkout";
 
 export function BuyerAccount() {
   return demo ? (
     <AccountPage>
-      <GoogleAccess
-        path="/conta"
-        description="O login com Google será habilitado no ambiente de homologação."
-      />
+      <p className="sp-demo">Conta demonstrativa. Use dados fictícios para testar uma compra.</p>
+      <BuyerProfile buyerId={demoBuyerId} />
+      <DemoCheckoutOrders />
     </AccountPage>
   ) : (
     <BuyerSession />
@@ -95,6 +96,7 @@ function AccountDestination({ user }: { user: User }) {
   return (
     <AccountPage>
       <p>{user.email}</p>
+      <BuyerProfile buyerId={user.id} />
       <BuyerCheckoutOrders buyerId={user.id} />
       <LoyaltyWallet buyerId={user.id} />
       <SignOutButton />

@@ -38,6 +38,7 @@ type Order = {
 type Database = {
   public: {
     Tables: {
+      storepromo_buyer_profiles: { Row: { user_id: string }; Insert: never; Update: never; Relationships: [] };
       storepromo_checkout_orders: { Row: Order; Insert: never; Update: never; Relationships: [] };
     };
     Views: Record<never, never>;
@@ -126,6 +127,19 @@ async function startCheckout(request: Request, db: Db, config: Config, buyerId: 
   if (!input.success || input.data.storeId !== config.storeId) {
     return response({ error: "Escolha um produto da loja habilitada para pagamento." }, 400);
   }
+  const { data: profile, error: profileError } = await db
+    .from("storepromo_buyer_profiles")
+    .select("user_id")
+    .eq("user_id", buyerId)
+    .maybeSingle();
+  if (profileError) throw new Error("Checkout buyer profile " + profileError.code);
+  if (!profile) {
+    return response({
+      code: "buyer_profile_required",
+      error: "Complete seu nome e endereço antes de comprar.",
+    }, 409);
+  }
+
   const { productId, variantId, quantity } = input.data;
   const { data: order, error } = await db
     .rpc("storepromo_reserve_checkout", {

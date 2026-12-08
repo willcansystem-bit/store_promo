@@ -44,7 +44,7 @@ export function AdminTeam({ userId }: { userId: string }) {
       if (error) {
         const text =
           error.code === "P0002"
-            ? "A conta precisa primeiro entrar no StorePromo com Google."
+            ? "Peça à pessoa para entrar no StorePromo com este e-mail do Google. Depois, cadastre a permissão novamente."
             : error.code === "40001"
               ? "A função mudou em outra sessão. Confira a lista atualizada."
               : "Não foi possível alterar a permissão.";
@@ -96,6 +96,10 @@ export function AdminTeam({ userId }: { userId: string }) {
         <>
           <form className="sp-form border-t border-border pt-3" onSubmit={add}>
             <h3 className="font-semibold">Dar acesso à equipe</h3>
+            <p className="text-sm text-muted-foreground">
+              A pessoa precisa entrar com Google antes de receber uma permissão. Este formulário
+              apenas atribui funções a contas existentes.
+            </p>
             <label>
               E-mail da conta Google
               <input type="email" name="email" autoComplete="off" required />

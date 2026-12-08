@@ -1515,6 +1515,114 @@ test("StorePromo protege cadastros, produtos e pastas das lojas", async (context
         stock: 1, variants: [{ ...variant, stock: 1 }],
       });
     });
+
+    await context.test("protege o selo de promoção por loja e valida os campos", async () => {
+      await db.exec("reset role");
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/202612080002_storepromo_daily_promotion.sql", import.meta.url),
+        "utf8",
+      ));
+      const offer = (date, label) => db.query(
+        "update public.storepromo_products set promotion_date=$2, promotion_label=$3 where id=$1",
+        [product.id, date, label],
+      );
+      const read = () => db.query(
+        "select promotion_date::text, promotion_label from public.storepromo_products where id=$1",
+        [product.id],
+      );
+      await identity(owner);
+      assert.deepEqual((await read()).rows[0], { promotion_date: null, promotion_label: null });
+      await assert.rejects(offer(null, "Especial"), { code: "23514" });
+      await assert.rejects(offer("2026-12-08", "a".repeat(33)), { code: "23514" });
+      await offer("2026-12-08", "Especial da casa");
+      await identity(other);
+      assert.equal((await offer("2026-12-09", "Outra oferta")).affectedRows, 0);
+      await identity("", "anon");
+      assert.deepEqual((await read()).rows[0], {
+        promotion_date: "2026-12-08", promotion_label: "Especial da casa",
+      });
+      await assert.rejects(offer(null, null), { code: "42501" });
+    });
+
+    await context.test("preserva produtos existentes e impede checkout para itens feitos sob pedido", async () => {
+      await db.exec("reset role");
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/202612080001_storepromo_made_to_order.sql", import.meta.url),
+        "utf8",
+      ));
+      const inventory = () => db.query(
+        "select made_to_order, stock, variants, inventory_revision from public.storepromo_products where id=$1",
+        [product.id],
+      );
+      const mode = (enabled) => db.query(
+        "update public.storepromo_products set made_to_order=$2, variants=$3::jsonb, stock=0 where id=$1",
+        [product.id, enabled, JSON.stringify([{ ...variant, stock: 0 }])],
+      );
+      const reserve = () => db.query(
+        "select * from public.storepromo_reserve_checkout($1,$2,$3,$4,1,$5)",
+        [owner, store.id, product.id, variant.id, "1234"],
+      );
+      const variant = { id: "6e2e0fa6-12cd-4c8e-af9a-21d2a9784288", name: "Em grãos" };
+      await identity(owner);
+      const before = (await inventory()).rows[0];
+      assert.equal(before.made_to_order, false);
+      assert.equal(before.stock, 1);
+      await assert.rejects(db.query(
+        "update public.storepromo_products set made_to_order=true where id=$1", [product.id],
+      ), { code: "23514" });
+      await identity("", "service_role");
+      await reserve();
+      await identity(owner);
+      await assert.rejects(mode(true), { code: "55000" });
+      await db.exec("reset role");
+      await db.query(
+        "update public.storepromo_checkout_orders set expires_at=now() where product_id=$1 and status=$2",
+        [product.id, "pending"],
+      );
+      await identity(owner);
+      await mode(true);
+      const after = (await inventory()).rows[0];
+      assert.deepEqual(after, {
+        made_to_order: true, stock: 0, variants: [{ ...variant, stock: 0 }],
+        inventory_revision: before.inventory_revision + 1,
+      });
+      await identity("", "service_role");
+      await assert.rejects(reserve(), { code: "23514" });
+      await identity(other);
+      assert.equal((await mode(false)).affectedRows, 0);
+      await identity(owner);
+      await mode(false);
+      assert.equal((await inventory()).rows[0].inventory_revision, after.inventory_revision + 1);
+    });
+
+    await context.test("protege o nome e o endereço do comprador por conta", async () => {
+      await db.exec("reset role");
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/202612080003_storepromo_buyer_profiles.sql", import.meta.url),
+        "utf8",
+      ));
+      const save = (name, cep) => db.query(
+        "insert into public.storepromo_buyer_profiles (full_name, postal_code, street, street_number, neighborhood, city, state) values ($1, $2, $3, $4, $5, $6, $7) on conflict (user_id) do update set full_name = excluded.full_name returning user_id, full_name, postal_code",
+        [name, cep, "Rua de Exemplo", "12", "Centro", "Petrópolis", "RJ"],
+      );
+      const profiles = "select user_id, full_name, postal_code from public.storepromo_buyer_profiles";
+      await identity("", "anon");
+      await assert.rejects(db.query(profiles), { code: "42501" });
+      await identity(owner);
+      await assert.rejects(save("Pessoa de Teste", "12"), { code: "23514" });
+      assert.deepEqual((await save("Pessoa de Teste", "25620001")).rows[0], {
+        user_id: owner, full_name: "Pessoa de Teste", postal_code: "25620001",
+      });
+      assert.equal((await save("Pessoa de Exemplo", "25620001")).rows[0].full_name, "Pessoa de Exemplo");
+      await identity(other);
+      assert.deepEqual((await db.query(profiles)).rows, []);
+      const spoof = "insert into public.storepromo_buyer_profiles (user_id, full_name, postal_code, street, street_number, neighborhood, city, state) values ($1, $2, $3, $4, $5, $6, $7, $8)";
+      await assert.rejects(db.query(spoof, [owner, "Outro Comprador", "25620001", "Rua de Exemplo", "3", "Centro", "Petrópolis", "RJ"]), { code: "42501" });
+      assert.equal((await db.query("update public.storepromo_buyer_profiles set full_name=$1 where user_id=$2", ["Outro Comprador", owner])).affectedRows, 0);
+      await identity("", "service_role");
+      assert.deepEqual((await db.query("select user_id from public.storepromo_buyer_profiles")).rows, [{ user_id: owner }]);
+      await assert.rejects(db.query(profiles), { code: "42501" });
+    });
   } finally {
     await db.close();
   }

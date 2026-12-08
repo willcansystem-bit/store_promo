@@ -6,7 +6,7 @@ import type { AdminRole } from "@/lib/storepromo-admin";
 import { isMissingAdminSchema, roleLabels, useStoreAdminRole } from "@/lib/storepromo-admin";
 import { AdminOverview } from "./AdminOverview";
 import { AdminLoyalty } from "./AdminLoyalty";
-import { AdminPlatformSettings, AdminStoreSettingsForm } from "./AdminSettings";
+import { AdminStoreSettingsForm } from "./AdminSettings";
 import { DemoAdmin } from "./DemoProfiles";
 import { AdminTeam } from "./AdminTeam";
 import { GoogleAccess, SignOutButton, useMarketSession } from "./AccountAccess";
@@ -96,12 +96,11 @@ const sections = {
   overview: "Visão geral",
   stores: "Lojas",
   team: "Equipe",
-  settings: "Configurações",
 };
 
 type Section = keyof typeof sections;
 const roleSections: Record<AdminRole, readonly Section[]> = {
-  owner: ["overview", "stores", "team", "settings"],
+  owner: ["overview", "stores", "team"],
   operations: ["stores"],
   analyst: ["overview"],
 };
@@ -131,7 +130,6 @@ function AdminDashboard({ role, userId }: { role: AdminRole; userId: string }) {
       )}
       {section === "stores" && <ReviewQueue userId={userId} canConfigure={role === "owner"} />}
       {section === "team" && <AdminTeam userId={userId} />}
-      {section === "settings" && <AdminPlatformSettings />}
     </>
   );
 }

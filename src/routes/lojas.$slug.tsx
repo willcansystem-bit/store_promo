@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useLocation } from "@tanstack/react-router";
 import { Marketplace } from "@/components/storepromo/Marketplace";
 
 export const Route = createFileRoute("/lojas/$slug")({
@@ -8,5 +8,6 @@ export const Route = createFileRoute("/lojas/$slug")({
 
 function StorePage() {
   const { slug } = Route.useParams();
-  return <Marketplace key={slug} storeSlug={slug} />;
+  const productAnchor = useLocation({ select: (location) => location.hash });
+  return <Marketplace key={slug} storeSlug={slug} targetProduct={productAnchor} />;
 }

@@ -1,35 +1,9 @@
 import { useState } from "react";
 import type { StoreLocation } from "@/lib/storepromo";
 
-const states = [
-  "AC",
-  "AL",
-  "AP",
-  "AM",
-  "BA",
-  "CE",
-  "DF",
-  "ES",
-  "GO",
-  "MA",
-  "MT",
-  "MS",
-  "MG",
-  "PA",
-  "PB",
-  "PR",
-  "PE",
-  "PI",
-  "RJ",
-  "RN",
-  "RS",
-  "RO",
-  "RR",
-  "SC",
-  "SP",
-  "SE",
-  "TO",
-];
+import { StoreOpeningHours } from "./StoreOpeningHours";
+
+import { brazilianStates } from "@/lib/storepromo-address";
 
 export function StoreLocationFields({
   store,
@@ -65,22 +39,14 @@ export function StoreLocationFields({
             defaultValue={store?.state ?? ""}
           >
             <option value="">Selecione a UF</option>
-            {states.map((state) => (
+            {brazilianStates.map((state) => (
               <option key={state} value={state}>
                 {state}
               </option>
             ))}
           </select>
         </label>
-        <label className="grid gap-1">
-          Horário de atendimento (opcional)
-          <input
-            name="opening_hours"
-            maxLength={200}
-            placeholder="Seg. a sáb., das 9h às 18h"
-            defaultValue={store?.opening_hours ?? ""}
-          />
-        </label>
+        <StoreOpeningHours key={store?.opening_hours} current={store?.opening_hours ?? null} />
         <label className="flex items-center gap-2">
           <input
             name="publish_address"

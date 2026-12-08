@@ -99,6 +99,7 @@ it("autoriza o comprador, usa o preço reservado e confirma pelo webhook", async
   vi.stubEnv("STOREPROMO_MERCADO_PAGO_WEBHOOK_SECRET", signingSecret);
   vi.stubEnv("STOREPROMO_MERCADO_PAGO_SELLER_ID", "91827364");
   const states: string[] = [];
+  let hasProfile = false;
   const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     const headers = new Headers(init?.headers);
@@ -106,7 +107,12 @@ it("autoriza o comprador, usa o preço reservado e confirma pelo webhook", async
       expect(headers.get("Authorization")).toBe("Bearer buyer-session");
       return Response.json({ id: buyerId, aud: "authenticated" });
     }
+    if (url.pathname.endsWith("/storepromo_buyer_profiles")) {
+      expect(url.searchParams.get("user_id")).toBe("eq." + buyerId);
+      return Response.json(hasProfile ? [{ user_id: buyerId }] : []);
+    }
     if (url.pathname.endsWith("/storepromo_reserve_checkout")) {
+      expect(hasProfile).toBe(true);
       expect(headers.get("Authorization")).toBeNull();
       expect(headers.get("apikey")).toBe(databaseKey);
       expect(JSON.parse(String(init?.body))).toMatchObject({
@@ -148,6 +154,11 @@ it("autoriza o comprador, usa o preço reservado e confirma pelo webhook", async
     headers: { Authorization: "Bearer buyer-session", "Content-Type": "application/json" },
     body: JSON.stringify({ storeId, productId, variantId: null, quantity: 2, total_cents: 1 }),
   });
+  const incomplete = await handleStorePromoCheckout(start.clone(), path);
+  expect(incomplete.status).toBe(409);
+  expect(await incomplete.json()).toMatchObject({ code: "buyer_profile_required" });
+  expect(states).toEqual([]);
+  hasProfile = true;
   const result = await handleStorePromoCheckout(start, path);
   expect(result.status).toBe(200);
   expect(await result.json()).toEqual({ url: checkoutUrl });

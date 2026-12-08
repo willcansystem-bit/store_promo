@@ -7,13 +7,13 @@ import { AdminStoreSettingsForm } from "@/components/storepromo/AdminSettings";
 import { BuyerAccount } from "@/components/storepromo/BuyerAccount";
 import type { AdminRole } from "@/lib/storepromo-admin";
 
-const mocked = vi.hoisted(() => ({ rpc: vi.fn(), navigate: vi.fn() }));
+const mocked = vi.hoisted(() => ({ rpc: vi.fn(), navigate: vi.fn(), from: vi.fn(), upsert: vi.fn() }));
 const accountEmail = "staff@example.test";
 
 vi.mock("@/lib/storepromo", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/storepromo")>()),
   demo: false,
-  storepromoClient: () => ({ rpc: mocked.rpc }),
+  storepromoClient: () => ({ rpc: mocked.rpc, from: mocked.from }),
 }));
 
 vi.mock("@/components/storepromo/AccountAccess", () => ({
@@ -49,6 +49,12 @@ describe("Painel administrativo do StorePromo", () => {
   beforeEach(() => {
     mocked.rpc.mockReset();
     mocked.navigate.mockReset();
+    mocked.from.mockReset();
+    mocked.upsert.mockReset();
+    mocked.from.mockReturnValue({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+      upsert: mocked.upsert,
+    });
     vi.stubEnv("VITE_STOREPROMO_ADMIN_SETUP_EMAIL", "");
   });
 
@@ -75,7 +81,8 @@ describe("Painel administrativo do StorePromo", () => {
       expect(await screen.findByText("1 loja aguardando revisão")).toBeVisible();
       if (role === "owner") {
         expect(screen.getByRole("button", { name: "Equipe" })).toBeVisible();
-        expect(screen.getByRole("button", { name: "Configurações" })).toBeVisible();
+        expect(screen.getByRole("button", { name: "Lojas" })).toBeVisible();
+        expect(screen.queryByRole("button", { name: "Configurações" })).toBeNull();
         expect(screen.getByRole("button", { name: "Abrir fila de aprovação" })).toBeVisible();
       } else {
         expect(screen.queryByRole("button", { name: "Equipe" })).toBeNull();
@@ -119,6 +126,28 @@ describe("Painel administrativo do StorePromo", () => {
       expect(mocked.navigate).not.toHaveBeenCalled();
     },
   );
+
+  it("pede nome e endereço após o Google e grava o cadastro do comprador", async () => {
+    mocked.rpc.mockResolvedValue({ data: null, error: null });
+    mocked.upsert.mockImplementation((details) => ({ select: () => single(details) }));
+    mount(<BuyerAccount />);
+    await screen.findByRole("heading", { name: "Complete seu cadastro" });
+    for (const [label, value] of [
+      ["Nome completo", "Pessoa de Exemplo"], ["CEP", "25620-001"],
+      ["Rua ou avenida", "Rua de Exemplo"], ["Número", "120"],
+      ["Bairro", "Centro"], ["Cidade", "Petrópolis"], ["Estado (UF)", "RJ"],
+    ] as const) {
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Salvar cadastro" }));
+    expect(await screen.findByText("Cadastro salvo.")).toBeVisible();
+    expect(mocked.from).toHaveBeenCalledWith("storepromo_buyer_profiles");
+    expect(mocked.upsert).toHaveBeenCalledWith({
+      full_name: "Pessoa de Exemplo", postal_code: "25620001",
+      street: "Rua de Exemplo", street_number: "120", address_complement: null,
+      neighborhood: "Centro", city: "Petrópolis", state: "RJ",
+    }, { onConflict: "user_id" });
+  });
 
   it("exibe a ativação pendente no painel e mantém os controles protegidos", async () => {
     vi.stubEnv("VITE_STOREPROMO_ADMIN_SETUP_EMAIL", accountEmail);
@@ -181,11 +210,15 @@ describe("Painel administrativo do StorePromo", () => {
     expect(screen.getByText(/300 pontos.*Resgate indisponível/)).toBeVisible();
   });
 
-  it("permite voltar à regra padrão sem salvar uma comissão igual a zero", async () => {
+  it.each([
+    { stored: 750, initial: "7,5", chosen: "8,25", expected: 825 },
+    { stored: null, initial: "9", chosen: "0", expected: 0 },
+    { stored: 10000, initial: "100", chosen: "20.75", expected: 2075 },
+  ])("salva $chosen% apenas na loja selecionada", async ({ stored, initial, chosen, expected }) => {
     mocked.rpc.mockImplementation((name: string) => {
       if (name === "storepromo_admin_store_settings")
         return single({
-          commission_bps: 750,
+          commission_bps: stored,
           default_commission_bps: 900,
           revision: 3,
           internal_note: "",
@@ -193,14 +226,19 @@ describe("Painel administrativo do StorePromo", () => {
       return Promise.resolve({ error: null });
     });
     mount(<AdminStoreSettingsForm storeId="loja-1" />);
-    fireEvent.click(
-      await screen.findByRole("checkbox", { name: "Usar comissão própria para esta loja" }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Salvar configuração da loja" }));
+    const input = await screen.findByRole("textbox", { name: "Comissão da plataforma (%)" });
+    const save = screen.getByRole("button", { name: "Salvar configuração da loja" });
+    expect(input).toHaveValue(initial);
+    fireEvent.change(input, { target: { value: "100,01" } });
+    fireEvent.click(save);
+    expect(screen.getByRole("alert")).toHaveTextContent("entre 0% e 100%");
+    expect(mocked.rpc).not.toHaveBeenCalledWith("storepromo_admin_update_store", expect.anything());
+    fireEvent.change(input, { target: { value: chosen } });
+    fireEvent.click(save);
     await waitFor(() =>
       expect(mocked.rpc).toHaveBeenCalledWith("storepromo_admin_update_store", {
         p_store_id: "loja-1",
-        p_commission_bps: null,
+        p_commission_bps: expected,
         p_internal_note: "",
         p_revision: 3,
       }),

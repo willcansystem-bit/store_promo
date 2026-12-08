@@ -5,14 +5,21 @@ import type { ProductVariant } from "@/lib/storepromo";
 const maxStock = 1_000_000;
 const maxVariants = 20;
 
-export type Inventory = { stock: number; variants: ProductVariant[] };
+export type Inventory = { stock: number; variants: ProductVariant[]; made_to_order?: boolean };
 
 export function ProductInventory({
   stock,
   variants,
+  made_to_order,
+  madeToOrderAvailable,
   busy,
   onSave,
-}: Inventory & { busy: boolean; onSave: (inventory: Inventory) => void }) {
+}: Inventory & {
+  madeToOrderAvailable?: boolean;
+  busy: boolean;
+  onSave: (inventory: Inventory) => void;
+}) {
+  const [madeToOrder, setMadeToOrder] = useState(made_to_order === true);
   const [ids, setIds] = useState(() => variants.map((variant) => variant.id));
   const [error, setError] = useState("");
 
@@ -23,7 +30,7 @@ export function ProductInventory({
     const options = ids.map((id) => ({
       id,
       name: String(fields.get(`name-${id}`)).trim(),
-      stock: Number(fields.get(`stock-${id}`)),
+      stock: madeToOrder ? 0 : Number(fields.get(`stock-${id}`)),
     }));
     const names = new Set(options.map((option) => option.name.toLocaleLowerCase("pt-BR")));
     if (names.has("") || names.size !== options.length) {
@@ -33,20 +40,37 @@ export function ProductInventory({
 
     const total = options.length
       ? options.reduce((sum, option) => sum + option.stock, 0)
-      : Number(fields.get("stock"));
+      : madeToOrder ? 0 : Number(fields.get("stock"));
     if (!Number.isInteger(total) || total < 0 || total > maxStock) {
       setError("Informe um estoque total de até 1 milhão de unidades.");
       return;
     }
 
     setError("");
-    onSave({ stock: total, variants: options });
+    onSave({
+      stock: total,
+      variants: options,
+      ...(madeToOrderAvailable ? { made_to_order: madeToOrder } : {}),
+    });
   }
 
   return (
     <form className="sp-form" onSubmit={submit}>
+      {madeToOrderAvailable && (
+        <label className="!flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={madeToOrder}
+            onChange={(event) => setMadeToOrder(event.target.checked)}
+          />
+          Feito sob pedido
+        </label>
+      )}
+      {madeToOrder && !made_to_order && (
+        <p>Ao salvar, as quantidades serão zeradas e os nomes das variantes serão mantidos.</p>
+      )}
       {ids.length === 0 && (
-        <label>
+        <label hidden={madeToOrder} className={madeToOrder ? "!hidden" : undefined}>
           Quantidade em estoque
           <input
             name="stock"
@@ -54,7 +78,8 @@ export function ProductInventory({
             min={0}
             max={maxStock}
             defaultValue={variants.length ? 0 : stock}
-            required
+            disabled={madeToOrder}
+            required={!madeToOrder}
           />
         </label>
       )}
@@ -67,7 +92,7 @@ export function ProductInventory({
               Nome da variante
               <input name={`name-${id}`} defaultValue={option?.name} required maxLength={60} />
             </label>
-            <label>
+            <label hidden={madeToOrder}>
               Quantidade da variante
               <input
                 name={`stock-${id}`}
@@ -75,7 +100,8 @@ export function ProductInventory({
                 min={0}
                 max={maxStock}
                 defaultValue={option?.stock ?? 0}
-                required
+                disabled={madeToOrder}
+                required={!madeToOrder}
               />
             </label>
             <button

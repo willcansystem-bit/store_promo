@@ -3,8 +3,14 @@ import type { FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { brl, readMerchantProducts, storepromoClient } from "@/lib/storepromo";
 import type { ProductOfferFields } from "@/lib/storepromo";
-import { parsePrice, productCategories } from "@/lib/storepromo-offers";
-import type { ProductCategory } from "@/lib/storepromo-offers";
+import {
+  defaultPromotionLabel,
+  parsePrice,
+  productCategories,
+  promotionDay,
+  promotionLabelLimit,
+} from "@/lib/storepromo-offers";
+import type { DailyPromotionFields, ProductCategory } from "@/lib/storepromo-offers";
 import { ProductInventory } from "./ProductInventory";
 import type { Inventory } from "./ProductInventory";
 
@@ -26,6 +32,45 @@ function readOfferFields(form: FormData, price: number): ProductOfferFields | nu
     category: Object.hasOwn(productCategories, category) ? (category as ProductCategory) : null,
     sale_price_cents: salePrice,
   };
+}
+
+function readDailyPromotion(fields: FormData): DailyPromotionFields | null {
+  if (!fields.has("daily_promotion")) return { promotion_date: null, promotion_label: null };
+  const date = String(fields.get("promotion_date") ?? "");
+  const label = String(fields.get("promotion_label") ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || label.length > promotionLabelLimit) return null;
+  return { promotion_date: date, promotion_label: label || null };
+}
+
+function DailyPromotionInputs({ product }: { product?: ProductOfferFields }) {
+  return (
+    <fieldset>
+      <legend>Selo na foto</legend>
+      <label className="sp-daily-promotion-toggle flex min-h-11 items-center gap-2">
+        <input
+          type="checkbox"
+          name="daily_promotion"
+          defaultChecked={Boolean(product?.promotion_date)}
+        />
+        {defaultPromotionLabel}
+      </label>
+      <div className="sp-daily-promotion-fields w-full gap-2">
+        <label className="grid gap-1">
+          Dia da promoção
+          <input type="date" name="promotion_date" defaultValue={product?.promotion_date ?? promotionDay()} />
+        </label>
+        <label className="grid gap-1">
+          Texto do selo (opcional)
+          <input
+            name="promotion_label"
+            placeholder={defaultPromotionLabel}
+            maxLength={promotionLabelLimit}
+            defaultValue={product?.promotion_label ?? ""}
+          />
+        </label>
+      </div>
+    </fieldset>
+  );
 }
 
 function OfferFields({ product }: { product?: ProductOfferFields }) {
@@ -60,12 +105,14 @@ function OfferFields({ product }: { product?: ProductOfferFields }) {
 }
 
 const invalidOffer = "Informe um preço promocional maior que zero e menor que o preço normal.";
+const invalidPromotion = "Escolha o dia da promoção e use até 32 caracteres no texto do selo.";
 
 export function ProductManager({ storeId }: { storeId: string }) {
   const cache = useQueryClient();
   const queryKey = ["storepromo", "merchant-products", storeId];
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [madeToOrder, setMadeToOrder] = useState(false);
   const products = useQuery({
     queryKey,
     queryFn: () => readMerchantProducts(storeId),
@@ -77,7 +124,8 @@ export function ProductManager({ storeId }: { storeId: string }) {
     const fields = new FormData(form);
     const price = parsePrice(String(fields.get("price")));
     const photo = fields.get("photo");
-    const stock = Number(fields.get("stock"));
+    const onDemand = products.data?.madeToOrderAvailable === true && madeToOrder;
+    const stock = onDemand ? 0 : Number(fields.get("stock"));
     if (price === null) {
       setMessage("Informe um preço maior que zero com até duas casas decimais.");
       return;
@@ -85,6 +133,11 @@ export function ProductManager({ storeId }: { storeId: string }) {
     const offer = products.data?.offersAvailable ? readOfferFields(fields, price) : {};
     if (!offer) {
       setMessage(invalidOffer);
+      return;
+    }
+    const promotion = products.data?.dailyPromotionsAvailable ? readDailyPromotion(fields) : {};
+    if (!promotion) {
+      setMessage(invalidPromotion);
       return;
     }
     if (
@@ -111,6 +164,8 @@ export function ProductManager({ storeId }: { storeId: string }) {
         description: String(fields.get("description")).trim(),
         price_cents: price,
         ...offer,
+        ...promotion,
+        ...(onDemand ? { made_to_order: true } : {}),
         stock,
         image_path: imagePath,
       });
@@ -121,6 +176,7 @@ export function ProductManager({ storeId }: { storeId: string }) {
         throw error;
       }
       form.reset();
+      setMadeToOrder(false);
       setMessage("Produto salvo como rascunho.");
       void cache.invalidateQueries({ queryKey });
     } catch {
@@ -159,9 +215,16 @@ export function ProductManager({ storeId }: { storeId: string }) {
   async function saveOffer(event: FormEvent<HTMLFormElement>, id: string, price: number) {
     event.preventDefault();
     if (busy) return;
-    const offer = readOfferFields(new FormData(event.currentTarget), price);
+    const fields = new FormData(event.currentTarget);
+    const offer = readOfferFields(fields, price);
     if (!offer) {
       setMessage(invalidOffer);
+      return;
+    }
+
+    const promotion = products.data?.dailyPromotionsAvailable ? readDailyPromotion(fields) : {};
+    if (!promotion) {
+      setMessage(invalidPromotion);
       return;
     }
 
@@ -170,7 +233,7 @@ export function ProductManager({ storeId }: { storeId: string }) {
     try {
       const { error } = await storepromoClient()
         .from("storepromo_products")
-        .update(offer)
+        .update({ ...offer, ...promotion })
         .eq("id", id)
         .eq("store_id", storeId)
         .select("id")
@@ -211,8 +274,12 @@ export function ProductManager({ storeId }: { storeId: string }) {
           ? "Estoque atualizado."
           : "O estoque mudou desde a abertura da edição. Confira os valores e tente novamente.",
       );
-    } catch {
-      setMessage("Não foi possível confirmar a atualização do estoque.");
+    } catch (error) {
+      setMessage(
+        error && typeof error === "object" && "code" in error && error.code === "55000"
+          ? "Este produto tem um pagamento pendente. Aguarde a confirmação ou expiração antes de mudar a disponibilidade."
+          : "Não foi possível confirmar a atualização do estoque.",
+      );
       void cache.invalidateQueries({ queryKey });
     } finally {
       setBusy(false);
@@ -236,10 +303,26 @@ export function ProductManager({ storeId }: { storeId: string }) {
           <input name="price" inputMode="decimal" placeholder="29,90" required />
         </label>
         {products.data?.offersAvailable && <OfferFields />}
+        {products.data?.dailyPromotionsAvailable && <DailyPromotionInputs />}
+        {products.data && products.data.dailyPromotionsAvailable === false && (
+          <p className="sp-demo">O selo Promoção do dia depende da atualização do Supabase.</p>
+        )}
         {products.data && !products.data.offersAvailable && (
           <p className="sp-demo">Categorias e ofertas serão liberadas após atualizar o Supabase.</p>
         )}
-        <label>
+        {products.data?.madeToOrderAvailable ? (
+          <label className="!flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={madeToOrder}
+              onChange={(event) => setMadeToOrder(event.target.checked)}
+            />
+            Feito sob pedido
+          </label>
+        ) : products.data && (
+          <p className="sp-demo">A opção Feito sob pedido depende da atualização do Supabase.</p>
+        )}
+        <label hidden={madeToOrder} className={madeToOrder ? "!hidden" : undefined}>
           Quantidade em estoque
           <input
             name="stock"
@@ -248,7 +331,8 @@ export function ProductManager({ storeId }: { storeId: string }) {
             max={1000000}
             step={1}
             defaultValue={1}
-            required
+            disabled={madeToOrder}
+            required={!madeToOrder}
           />
         </label>
         <label>
@@ -283,7 +367,8 @@ export function ProductManager({ storeId }: { storeId: string }) {
                 <strong>{product.name}</strong>
                 <br />
                 <span>
-                  {brl.format(product.price_cents / 100)} · {product.stock} em estoque ·{" "}
+                  {brl.format(product.price_cents / 100)} ·{" "}
+                  {product.made_to_order ? "Feito sob pedido" : product.stock + " em estoque"} ·{" "}
                   {product.active ? "Publicado" : "Rascunho"}
                 </span>
                 {product.sale_price_cents != null && (
@@ -298,6 +383,8 @@ export function ProductManager({ storeId }: { storeId: string }) {
                       key={revision}
                       stock={product.stock}
                       variants={product.variants ?? []}
+                      made_to_order={product.made_to_order ?? false}
+                      madeToOrderAvailable={products.data.madeToOrderAvailable ?? false}
                       busy={busy}
                       onSave={(inventory) => void saveInventory(product.id, revision, inventory)}
                     />
@@ -313,6 +400,7 @@ export function ProductManager({ storeId }: { storeId: string }) {
                       onSubmit={(event) => void saveOffer(event, product.id, product.price_cents)}
                     >
                       <OfferFields product={product} />
+                      {products.data.dailyPromotionsAvailable && <DailyPromotionInputs product={product} />}
                       <button className="sp-outline" disabled={busy}>
                         Salvar oferta
                       </button>

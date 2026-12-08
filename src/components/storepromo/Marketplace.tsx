@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import {
@@ -28,7 +28,7 @@ import { ProductCheckout } from "./Checkout";
 import { getDemoCatalog, useDemoStores } from "@/lib/storepromo-demo";
 import { brl, demo, readCatalog, searchKey, storeRegion } from "@/lib/storepromo";
 import type { Product, Store } from "@/lib/storepromo";
-import { getProductOffer, productCategories } from "@/lib/storepromo-offers";
+import { getDailyPromotionBadge, getProductOffer, productCategories, promotionDay } from "@/lib/storepromo-offers";
 import type { ProductCategory } from "@/lib/storepromo-offers";
 
 const filters = [
@@ -85,11 +85,19 @@ function useCatalog() {
   };
 }
 
-export function Marketplace({ storeSlug }: { storeSlug?: string }) {
+export function Marketplace({
+  storeSlug,
+  targetProduct = "",
+}: { storeSlug?: string; targetProduct?: string }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [category, setCategory] = useState<ProductCategory | null>(null);
   const [offersOnly, setOffersOnly] = useState(false);
+  const [day, setDay] = useState(promotionDay);
+  useEffect(() => {
+    const timer = window.setInterval(() => setDay(promotionDay()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const catalog = useCatalog();
   const store = catalog.data?.stores.find((item) => item.slug === storeSlug);
   const checkoutStore = useCheckoutStore(Boolean(store) && !catalog.usingLocalExamples);
@@ -98,19 +106,19 @@ export function Marketplace({ storeSlug }: { storeSlug?: string }) {
   const catalogEntries = (catalog.data?.products ?? []).flatMap((product) => {
     const seller = stores.get(product.store_id);
     if (!seller || (storeSlug && seller.slug !== storeSlug)) return [];
-    return [{ product, seller, offer: getProductOffer(product) }];
+    return [{ product, seller, offer: getProductOffer(product), promotionBadge: getDailyPromotionBadge(product, day) }];
   });
   const categories = categoryOptions.filter((option) =>
     catalogEntries.some(({ product }) => product.category === option),
   );
   const selectedCategory = category && categories.includes(category) ? category : null;
-  const hasOffers = catalogEntries.some(({ offer }) => offer !== null);
+  const hasOffers = catalogEntries.some(({ offer, promotionBadge }) => Boolean(offer || promotionBadge));
   const filterOffers = offersOnly && hasOffers;
   const deliveryFilter = storeSlug ? "all" : filter;
-  const matches = catalogEntries.filter(({ product, seller, offer }) => {
+  const matches = catalogEntries.filter(({ product, seller, offer, promotionBadge }) => {
     if (deliveryFilter !== "all" && !seller[deliveryFilter]) return false;
     if (selectedCategory && selectedCategory !== product.category) return false;
-    if (filterOffers && !offer) return false;
+    if (filterOffers && !offer && !promotionBadge) return false;
     return searchKey(
       [
         product.name,
@@ -123,9 +131,9 @@ export function Marketplace({ storeSlug }: { storeSlug?: string }) {
     ).includes(term);
   });
   const available = matches
-    .filter(({ product }) => product.stock > 0)
-    .sort((a, b) => Number(Boolean(b.offer)) - Number(Boolean(a.offer)));
-  const soldOut = matches.filter(({ product }) => product.stock <= 0);
+    .filter(({ product }) => product.made_to_order || product.stock > 0)
+    .sort((a, b) => Number(Boolean(b.promotionBadge || b.offer)) - Number(Boolean(a.promotionBadge || a.offer)));
+  const soldOut = matches.filter(({ product }) => !product.made_to_order && product.stock <= 0);
   const filtered = Boolean(term || deliveryFilter !== "all" || selectedCategory || filterOffers);
 
   return (
@@ -245,12 +253,13 @@ export function Marketplace({ storeSlug }: { storeSlug?: string }) {
                   entries={available}
                   showStore={!store}
                   checkoutStore={checkoutStore ?? null}
+                  targetProduct={targetProduct}
                 />
               )}
               {soldOut.length > 0 && (
                 <section className="sp-catalog-section" aria-label="Produtos esgotados">
                   <h2>Esgotados</h2>
-                  <ProductGrid entries={soldOut} showStore={!store} />
+                  <ProductGrid entries={soldOut} showStore={!store} targetProduct={targetProduct} />
                 </section>
               )}
             </>
@@ -424,34 +433,57 @@ function SearchBox({
   );
 }
 
-function ShopLink({ store, className = "sp-shop-link" }: { store: Store; className?: string }) {
+function ShopLink({
+  store,
+  className = "sp-shop-link",
+  productId,
+}: { store: Store; className?: string; productId?: string }) {
   return (
-    <Link className={className} to="/lojas/$slug" params={{ slug: store.slug }}>
+    <Link
+      className={className}
+      to="/lojas/$slug"
+      params={{ slug: store.slug }}
+      hash={productId ? productAnchor(productId) : ""}
+      hashScrollIntoView={false}
+    >
       {store.name} <ArrowUpRight size={15} aria-hidden />
     </Link>
   );
+}
+
+function productAnchor(id: string) {
+  return "produto-" + id;
 }
 
 type CatalogEntry = {
   product: Product;
   seller: Store;
   offer: ReturnType<typeof getProductOffer>;
+  promotionBadge: string | null;
 };
 
 function ProductGrid({
   entries,
   showStore,
   checkoutStore,
-}: { entries: CatalogEntry[]; showStore: boolean; checkoutStore?: string | null }) {
+  targetProduct,
+}: {
+  entries: CatalogEntry[];
+  showStore: boolean;
+  checkoutStore?: string | null;
+  targetProduct: string;
+}) {
   return (
     <div className="sp-feed sp-product-grid">
-      {entries.map(({ product, seller, offer }) => (
+      {entries.map(({ product, seller, offer, promotionBadge }) => (
         <ProductCard
           key={product.id}
           product={product}
           store={seller}
           offer={offer}
+          promotionBadge={promotionBadge}
           showStore={showStore}
+          selected={!showStore && productAnchor(product.id) === targetProduct}
           canCheckout={seller.id === checkoutStore && seller.pickup}
         />
       ))}
@@ -464,29 +496,50 @@ function ProductCard({
   store,
   showStore,
   offer,
+  promotionBadge,
+  selected,
   canCheckout,
 }: {
   product: Product;
   store: Store;
   showStore: boolean;
   offer: CatalogEntry["offer"];
+  promotionBadge: CatalogEntry["promotionBadge"];
+  selected: boolean;
   canCheckout: boolean;
 }) {
   const variants = product.variants ?? [];
+  const soldOut = !product.made_to_order && product.stock <= 0;
+  const card = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!selected) return;
+    const frame = window.requestAnimationFrame(() => {
+      card.current?.focus({ preventScroll: true });
+      card.current?.scrollIntoView?.({ block: "start" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [selected]);
+
   return (
     <article
+      ref={card}
+      id={productAnchor(product.id)}
+      tabIndex={showStore ? undefined : -1}
       className="glass-post sp-product-card"
-      data-offer={offer ? "true" : undefined}
+      data-offer={offer || promotionBadge ? "true" : undefined}
       data-catalog={showStore ? "true" : undefined}
     >
-      <div className={`sp-card-image${product.stock <= 0 ? " sp-product-sold" : ""}`}>
+      <div className={`sp-card-image${soldOut ? " sp-product-sold" : ""}`}>
         {product.image_url ? (
           <img src={product.image_url} alt="" loading="lazy" />
         ) : (
           <Package size={40} aria-hidden />
         )}
-        {product.stock <= 0 && <span className="sp-offer-badge sp-stock-badge">Sem estoque</span>}
-        {offer && (
+        {soldOut && <span className="sp-offer-badge sp-stock-badge">Sem estoque</span>}
+        {promotionBadge ? (
+          <span className="sp-offer-badge">{promotionBadge}</span>
+        ) : offer && (
           <span className="sp-offer-badge">
             {offer.percent ? `${offer.percent}% de desconto` : "Oferta"}
           </span>
@@ -505,13 +558,15 @@ function ProductCard({
           </div>
         </div>
         <p className="sp-product-description">{product.description}</p>
+        {product.made_to_order && <p className="font-semibold">Feito sob pedido</p>}
         {variants.length > 0 && (
-          <details>
+          <details className="relative z-[3] w-fit max-w-full">
             <summary className="sp-shop-link cursor-pointer">Ver opções</summary>
             <ul className="mt-2 grid gap-1">
               {variants.map((variant) => (
                 <li key={variant.id}>
-                  {variant.name} · {variant.stock > 0 ? "Disponível" : "Esgotada"}
+                  {variant.name}
+                  {!product.made_to_order && (variant.stock > 0 ? " · Disponível" : " · Esgotada")}
                 </li>
               ))}
             </ul>
@@ -523,10 +578,12 @@ function ProductCard({
             <span className="sp-location">
               <MapPin size={13} aria-hidden /> {storeRegion(store)}
             </span>
-            <ShopLink store={store} className="sp-product-action" />
+            <ShopLink store={store} productId={product.id} className="sp-product-action sp-product-ad-link" />
           </footer>
         )}
-        {canCheckout && <ProductCheckout product={product} />}
+        {!showStore && !soldOut && !product.made_to_order && (
+          <ProductCheckout product={product} shop={store} enabled={canCheckout} />
+        )}
       </div>
     </article>
   );

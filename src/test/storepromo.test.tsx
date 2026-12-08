@@ -13,21 +13,31 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
   Link: ({
     to,
     params,
+    hash,
     children,
     className,
+    onClick,
   }: {
     to: string;
     params?: { slug?: string };
+    hash?: string;
     children: React.ReactNode;
     className?: string;
+    onClick?: () => void;
   }) => (
-    <a className={className} href={to.replace("$slug", params?.slug ?? "")}>
+    <a onClick={(event) => {
+        event.preventDefault();
+        onClick?.();
+      }} className={className} href={to.replace("$slug", params?.slug ?? "") + (hash ? "#" + hash : "")}>
       {children}
     </a>
   ),
 }));
 
-beforeEach(() => resetDemoStores());
+beforeEach(() => {
+  resetDemoStores();
+  sessionStorage.clear();
+});
 
 function openMarketplace(storeSlug?: string) {
   const client = new QueryClient();
@@ -76,7 +86,7 @@ describe("Vitrine do StorePromo", () => {
     expect(within(card).getByText("Café Especial 250 g")).toBeVisible();
     expect(within(card).getByRole("link", { name: "Café da Esquina" })).toHaveAttribute(
       "href",
-      "/lojas/cafe-da-esquina",
+      "/lojas/cafe-da-esquina#produto-cafe-250",
     );
     fireEvent.change(search, { target: { value: "ceramica" } });
     expect(screen.getByRole("status")).toHaveTextContent("Nenhum produto corresponde aos filtros");
@@ -180,8 +190,36 @@ it("inclui o endereço no cadastro somente com publicação ativa", () => {
   expect(screen.getByRole("combobox", { name: "Estado (UF)" })).toBeRequired();
 });
 
+it("preserva horários antigos e grava os dias e as horas selecionados", () => {
+  render(
+    <form data-testid="loja">
+      <StoreLocationFields store={{ opening_hours: "Seg. a sáb., das 9h às 18h" }} available />
+    </form>,
+  );
+  const form = screen.getByTestId("loja") as HTMLFormElement;
+  const hours = () => new FormData(form).get("opening_hours");
+  expect(hours()).toBe("Seg. a sáb., das 9h às 18h");
+  fireEvent.click(screen.getByRole("button", { name: "Definir dias e horários" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Sábado" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Segunda-feira" }));
+  fireEvent.change(screen.getByLabelText("Abertura"), { target: { value: "10:15" } });
+  fireEvent.change(screen.getByLabelText("Fechamento"), { target: { value: "21:30" } });
+  expect(hours()).toBe("Seg, Sáb · 10:15 às 21:30");
+});
+
+it("reabre os horários salvos nos controles de dias e horas", () => {
+  render(<StoreLocationFields store={{ opening_hours: "Ter, Qui · 10:15 às 21:30" }} available />);
+  expect(screen.getByRole("checkbox", { name: "Terça-feira" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Segunda-feira" })).not.toBeChecked();
+  expect(screen.getByLabelText("Abertura")).toHaveValue("10:15");
+  expect(screen.getByLabelText("Fechamento")).toHaveValue("21:30");
+});
+
 it("apresenta navegações distintas para comprador, loja e administração", () => {
-  const page = render(<BuyerAccount />);
+  const client = new QueryClient();
+  const page = render(<BuyerAccount />, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
   expect(screen.getByRole("heading", { name: "Minha conta" })).toBeVisible();
   expect(screen.getByRole("link", { name: "Abrir área do lojista" })).toHaveAttribute(
     "href",
@@ -207,14 +245,16 @@ it("mostra cinco lojas no painel e permite testar perfil, comissão e aprovaçã
   const list = within(screen.getByRole("region", { name: "Lojas fictícias" }));
   expect(list.getAllByRole("listitem")).toHaveLength(5);
   fireEvent.click(list.getByRole("button", { name: "Configurar Casa de Barro" }));
-  const ownRate = screen.getByRole("checkbox", { name: "Usar comissão própria para esta loja" });
-  expect(ownRate).toBeChecked();
-  fireEvent.click(ownRate);
+  const commissionName = { name: "Comissão da plataforma (%)" };
+  const commission = screen.getByRole("textbox", commissionName);
+  expect(commission).toHaveValue("5,5");
+  fireEvent.change(commission, { target: { value: "12,25" } });
   fireEvent.click(screen.getByRole("button", { name: "Salvar configuração da loja" }));
   expect(await screen.findByText("Configuração salva nesta demonstração.")).toBeVisible();
-  expect(
-    screen.getByRole("checkbox", { name: "Usar comissão própria para esta loja" }),
-  ).not.toBeChecked();
+  fireEvent.click(list.getByRole("button", { name: "Configurar Café da Esquina" }));
+  expect(screen.getByRole("textbox", commissionName)).toHaveValue("8");
+  fireEvent.click(list.getByRole("button", { name: "Configurar Casa de Barro" }));
+  expect(screen.getByRole("textbox", commissionName)).toHaveValue("12,25");
 
   fireEvent.change(screen.getByRole("combobox", { name: "Perfil administrativo" }), {
     target: { value: "analyst" },
@@ -240,4 +280,39 @@ it("mostra cinco lojas no painel e permite testar perfil, comissão e aprovaçã
   fireEvent.change(chooser, { target: { value: "horta" } });
   expect(screen.getByRole("heading", { name: "Horta do Bairro" })).toBeVisible();
   expect(screen.queryByRole("link", { name: "Ver perfil na vitrine" })).toBeNull();
+});
+
+it("salva um cadastro fictício e reutiliza o endereço até registrar o pedido de teste", async () => {
+  const client = new QueryClient();
+  const shop = <Marketplace storeSlug="cafe-da-esquina" />;
+  const page = render(shop, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Simular compra" }));
+  const complete = await screen.findByRole("link", { name: "Completar cadastro de teste" });
+  expect(screen.queryByRole("button", { name: "Confirmar compra de teste" })).toBeNull();
+  fireEvent.click(complete);
+  page.rerender(<BuyerAccount />);
+  fireEvent.click(await screen.findByRole("button", { name: "Usar dados de exemplo" }));
+  expect(screen.getByLabelText("Nome completo")).toHaveValue("Marina de Exemplo");
+  expect(screen.getByLabelText("CEP")).toHaveValue("25620-001");
+  fireEvent.click(screen.getByRole("button", { name: "Salvar cadastro" }));
+  const back = await screen.findByRole("link", { name: "Voltar ao produto" });
+  expect(back).toHaveAttribute("href", "/lojas/cafe-da-esquina#produto-cafe-250");
+  fireEvent.click(back);
+  page.rerender(shop);
+  fireEvent.click(screen.getByRole("button", { name: "Simular compra" }));
+  expect(await screen.findByText("Rua de Exemplo, 120")).toBeVisible();
+  const choice = screen.getByLabelText("Opção");
+  const options = Array.from((choice as HTMLSelectElement).options);
+  fireEvent.change(choice, { target: { value: options[1]?.value } });
+  fireEvent.change(screen.getByLabelText("Pagamento fictício"), { target: { value: "Cartão" } });
+  fireEvent.click(screen.getByRole("button", { name: "Confirmar compra de teste" }));
+  expect(await screen.findByText("Pedido de teste registrado. Nenhuma cobrança foi realizada.")).toBeVisible();
+  page.rerender(<BuyerAccount />);
+  const orders = within(screen.getByRole("region", { name: "Meus pedidos de teste" }));
+  const order = await orders.findByRole("listitem");
+  expect(order).toHaveTextContent("Café Especial 250 g · Em grãos");
+  expect(order).toHaveTextContent(/R\$\s*32,90/);
+  expect(order).toHaveTextContent("Cartão simulado · Sem cobrança");
 });
