@@ -25,11 +25,13 @@ import { MarketFrame } from "./MarketFrame";
 import { StoreLoyalty } from "./StoreLoyalty";
 import { useCheckoutStore } from "@/lib/storepromo-checkout";
 import { ProductCheckout } from "./Checkout";
+import { ReelActions } from "./ReelActions";
 import { getDemoCatalog, useDemoStores } from "@/lib/storepromo-demo";
 import { brl, demo, readCatalog, searchKey, storeRegion } from "@/lib/storepromo";
 import type { Product, Store } from "@/lib/storepromo";
 import { getDailyPromotionBadge, getProductOffer, productCategories, promotionDay } from "@/lib/storepromo-offers";
 import type { ProductCategory } from "@/lib/storepromo-offers";
+import { recommendProducts } from "@/lib/storepromo-jarvis";
 
 const filters = [
   { value: "all", label: "Todos", accessibleLabel: "Todos os produtos" },
@@ -50,6 +52,7 @@ const categoryIcons = {
 };
 
 const categoryOptions = Object.keys(productCategories) as ProductCategory[];
+const jarvisPreferenceKey = "storepromo:jarvis-category";
 
 function isCatalogSchemaMissing(error: unknown) {
   return (
@@ -60,12 +63,13 @@ function isCatalogSchemaMissing(error: unknown) {
   );
 }
 
-function useCatalog() {
+function useCatalog(refresh = false) {
   const examples = useDemoStores();
   const live = useQuery({
     queryKey: ["storepromo", "catalog"],
     queryFn: readCatalog,
     enabled: !demo,
+    refetchInterval: refresh ? 30_000 : false,
     retry: (failures, error) => failures < 3 && !isCatalogSchemaMissing(error),
   });
   const missingSchema = isCatalogSchemaMissing(live.error);
@@ -85,6 +89,28 @@ function useCatalog() {
   };
 }
 
+function saveJarvisPreference(value: ProductCategory | null) {
+  try {
+    if (value) window.sessionStorage.setItem(jarvisPreferenceKey, value);
+    else window.sessionStorage.removeItem(jarvisPreferenceKey);
+  } catch {
+    // Browsing categories still works when session storage is unavailable.
+  }
+}
+
+function usePromotionDay() {
+  const [day, setDay] = useState(promotionDay);
+  useEffect(() => {
+    const timer = window.setInterval(() => setDay(promotionDay()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return day;
+}
+
+function catalogEntry(product: Product, seller: Store, day: string): CatalogEntry {
+  return { product, seller, offer: getProductOffer(product), promotionBadge: getDailyPromotionBadge(product, day) };
+}
+
 export function Marketplace({
   storeSlug,
   targetProduct = "",
@@ -93,12 +119,8 @@ export function Marketplace({
   const [filter, setFilter] = useState<Filter>("all");
   const [category, setCategory] = useState<ProductCategory | null>(null);
   const [offersOnly, setOffersOnly] = useState(false);
-  const [day, setDay] = useState(promotionDay);
-  useEffect(() => {
-    const timer = window.setInterval(() => setDay(promotionDay()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
-  const catalog = useCatalog();
+  const day = usePromotionDay();
+  const catalog = useCatalog(!storeSlug);
   const store = catalog.data?.stores.find((item) => item.slug === storeSlug);
   const checkoutStore = useCheckoutStore(Boolean(store) && !catalog.usingLocalExamples);
   const stores = new Map(catalog.data?.stores.map((item) => [item.id, item]));
@@ -106,7 +128,7 @@ export function Marketplace({
   const catalogEntries = (catalog.data?.products ?? []).flatMap((product) => {
     const seller = stores.get(product.store_id);
     if (!seller || (storeSlug && seller.slug !== storeSlug)) return [];
-    return [{ product, seller, offer: getProductOffer(product), promotionBadge: getDailyPromotionBadge(product, day) }];
+    return [catalogEntry(product, seller, day)];
   });
   const categories = categoryOptions.filter((option) =>
     catalogEntries.some(({ product }) => product.category === option),
@@ -130,10 +152,15 @@ export function Marketplace({
       ].join(" "),
     ).includes(term);
   });
-  const available = matches
-    .filter(({ product }) => product.made_to_order || product.stock > 0)
-    .sort((a, b) => Number(Boolean(b.promotionBadge || b.offer)) - Number(Boolean(a.promotionBadge || a.offer)));
-  const soldOut = matches.filter(({ product }) => !product.made_to_order && product.stock <= 0);
+  const available = storeSlug
+    ? matches.filter(({ product }) => product.made_to_order || product.stock > 0)
+        .sort((a, b) => Number(Boolean(b.promotionBadge || b.offer)) - Number(Boolean(a.promotionBadge || a.offer))
+          || a.product.name.localeCompare(b.product.name, "pt-BR"))
+    : matches.sort((a, b) => (Date.parse(b.product.published_at ?? "") || 0) - (Date.parse(a.product.published_at ?? "") || 0)).slice(0, 20);
+  const soldOut = storeSlug
+    ? matches.filter(({ product }) => !product.made_to_order && product.stock <= 0)
+        .sort((a, b) => a.product.name.localeCompare(b.product.name, "pt-BR"))
+    : [];
   const filtered = Boolean(term || deliveryFilter !== "all" || selectedCategory || filterOffers);
 
   return (
@@ -163,6 +190,10 @@ export function Marketplace({
           </div>
         )}
         <LocalCatalogNotice catalog={catalog} />
+        {!storeSlug && !demo && !catalog.usingLocalExamples && catalog.data?.products.length &&
+          catalog.data.products.every((product) => !product.published_at) ? (
+            <p className="sp-catalog-notice" role="status">Ordenação por data ainda indisponível.</p>
+          ) : null}
         {store && (
           <div className="glass-post sp-store-intro rounded-3xl border">
             <ChannelAvatar channel={{ name: store.name, color: "#FF6A00" }} />
@@ -180,7 +211,7 @@ export function Marketplace({
         <section aria-label="Catálogo">
           {catalog.isPending ? (
             <p className="sp-catalog-status" role="status">Carregando catálogo…</p>
-          ) : catalog.isError ? (
+          ) : catalog.isError && (storeSlug || !catalog.data) ? (
             <CatalogError
               missingSchema={catalog.missingSchema}
               retry={() => void catalog.refetch()}
@@ -207,7 +238,10 @@ export function Marketplace({
                           key={option}
                           type="button"
                           aria-pressed={selectedCategory === option}
-                          onClick={() => setCategory(option)}
+                          onClick={() => {
+                            setCategory(option);
+                            if (!storeSlug) saveJarvisPreference(option);
+                          }}
                         >
                           <Icon size={17} aria-hidden /> {productCategories[option]}
                         </button>
@@ -272,6 +306,116 @@ export function Marketplace({
               Venda no StorePromo <ArrowUpRight size={16} aria-hidden />
             </Link>
           </aside>
+        )}
+      </main>
+    </MarketFrame>
+  );
+}
+
+export function ForYou() {
+  const [preferredCategory, setPreferredCategory] = useState<ProductCategory | null>(null);
+  useEffect(() => {
+    try {
+      const saved = window.sessionStorage.getItem(jarvisPreferenceKey);
+      setPreferredCategory(categoryOptions.find((option) => option === saved) ?? null);
+    } catch {
+      // Continue with the catalog recommendations when storage is unavailable.
+    }
+  }, []);
+  const catalog = useCatalog();
+  const day = usePromotionDay();
+  const stores = new Map(catalog.data?.stores.map((store) => [store.id, store]));
+  const entries = (catalog.data?.products ?? []).flatMap((product) => {
+    const store = stores.get(product.store_id);
+    return store ? [catalogEntry(product, store, day)] : [];
+  });
+  const recommendations = recommendProducts(entries, preferredCategory);
+  const reasons = new Map(recommendations.map(({ entry, reason }) => [entry.product.id, reason]));
+  const feed = [...recommendations.map(({ entry }) => entry), ...entries.filter(({ product }) => !reasons.has(product.id))];
+
+  return (
+    <MarketFrame immersive>
+      <main className="sp-product-reel" aria-label="For You" tabIndex={0}>
+        {catalog.isPending ? (
+          <p className="sp-container sp-catalog-status" role="status">Carregando produtos…</p>
+        ) : catalog.isError ? (
+          <div className="sp-container">
+            <CatalogError missingSchema={catalog.missingSchema} retry={() => void catalog.refetch()} />
+          </div>
+        ) : entries.length ? (
+          feed.map(({ product, seller, offer, promotionBadge }, index) => {
+            const soldOut = !product.made_to_order && product.stock <= 0;
+            const anchor = productAnchor(product.id);
+            const productPath = `/lojas/${encodeURIComponent(seller.slug)}#${encodeURIComponent(anchor)}`;
+            return (
+              <article
+                key={product.id}
+                className="sp-reel-product"
+                aria-labelledby={`reel-${product.id}`}
+              >
+                <div className="glass-post sp-reel-card">
+                  <div className="sp-reel-media">
+                    {product.image_url ? (
+                      <img
+                        className="sp-reel-image"
+                        src={product.image_url}
+                        alt={product.name}
+                        loading={index === 0 ? "eager" : "lazy"}
+                      />
+                    ) : (
+                      <Package size={48} aria-hidden />
+                    )}
+                  </div>
+                  <div className="sp-reel-details">
+                    {(demo || catalog.usingLocalExamples) && <p>Produto demonstrativo</p>}
+                    {reasons.has(product.id) && <p className="sp-reel-recommendation"><Sparkles size={14} aria-hidden /> Indicado pelo Jarvis · {reasons.get(product.id)}</p>}
+                    {index === 0 && preferredCategory && reasons.size > 0 && (
+                      <button type="button" className="sp-reel-preference" onClick={() => {
+                        saveJarvisPreference(null);
+                        setPreferredCategory(null);
+                      }}>Limpar preferência do Jarvis</button>
+                    )}
+                    <h2 id={`reel-${product.id}`}>{product.name}</h2>
+                    <div className="sp-reel-price">
+                      <strong>{brl.format((offer?.price ?? product.price_cents) / 100)}</strong>
+                      {offer && (
+                        <s aria-label={`Preço normal ${brl.format(product.price_cents / 100)}`}>
+                          {brl.format(product.price_cents / 100)}
+                        </s>
+                      )}
+                    </div>
+                    {promotionBadge && <p>{promotionBadge}</p>}
+                    {product.made_to_order && <p>Feito sob pedido</p>}
+                    {soldOut && <p>Sem estoque</p>}
+                    <ShopLink store={seller} productId={product.id} className="sp-reel-link" />
+                    <ReelActions
+                      productId={product.id}
+                      title={product.name}
+                      productPath={productPath}
+                    />
+                    <Link
+                      className={soldOut || product.made_to_order
+                        ? "sp-product-action sp-reel-buy"
+                        : "sp-product-action sp-reel-buy sp-purchase-action"}
+                      to="/lojas/$slug"
+                      params={{ slug: seller.slug }}
+                      hash={anchor}
+                      hashScrollIntoView={false}
+                    >
+                      {soldOut
+                        ? "Ver produto"
+                        : product.made_to_order
+                          ? "Ver opções na loja"
+                          : "Comprar agora"}
+                      <ArrowUpRight size={16} aria-hidden />
+                    </Link>
+                  </div>
+                </div>
+              </article>
+            );
+          })
+        ) : (
+          <p className="sp-container sp-catalog-status" role="status">Nenhum produto publicado por enquanto.</p>
         )}
       </main>
     </MarketFrame>

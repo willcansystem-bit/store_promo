@@ -142,6 +142,7 @@ function RootComponent() {
   });
   if (
     pathname === "/" ||
+    pathname === "/for-you" ||
     pathname === "/vender" ||
     pathname === "/conta" ||
     pathname === "/admin" ||

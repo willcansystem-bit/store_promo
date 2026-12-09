@@ -9,14 +9,6 @@ Consulte [docs/CHECKLIST.md](docs/CHECKLIST.md) antes de começar uma tarefa. At
 
 Rodar sistema
 
-$origem = 'E:\TI\Uiliam\Sistemas_Dev\ProjetosWill\StorePromo'
-$destino = Join-Path $env:LOCALAPPDATA 'StorePromo-Dev'
-
-robocopy $origem $destino /E /R:2 /W:1 /XD .git .agents .codex .aws node_modules .output .tanstack .wrangler .nitro dist /XF .env .env.* .dev.vars
-if ($LASTEXITCODE -ge 8) { throw 'Falha ao copiar o StorePromo.' }
-
-Set-Location -LiteralPath $destino -ErrorAction Stop
-npm.cmd exec --yes --package=bun@1.4.5 -- bun install --frozen-lockfile
-if ($LASTEXITCODE -ne 0) { throw 'Falha ao instalar as dependências.' }
-
-npm.cmd exec --yes --package=bun@1.4.5 -- bun run dev --mode demonstracao --host 127.0.0.1 --port 5197 --strictPort
+Set-Location 'C:\Users\willa\Documents\Ws.Projetos\store_promo'
+$env:PATH = (Resolve-Path '.tools.local\node-v22.23.2-win-x64').Path + ';' + $env:PATH
+npm.cmd run dev -- --mode demonstracao --host 127.0.0.1 --port 5197 --strictPort

@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Marketplace, StoreDirectory } from "@/components/storepromo/Marketplace";
+import { ForYou, Marketplace, StoreDirectory } from "@/components/storepromo/Marketplace";
 import { readCatalog } from "@/lib/storepromo";
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
@@ -22,14 +22,123 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  window.sessionStorage.removeItem("storepromo:jarvis-category");
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it("mostra as indicações do Jarvis apenas no For You e usa a categoria explorada no Início", async () => {
+  const store = { id: "pilot", slug: "cafe", name: "Café", description: "Loja local",
+    neighborhood: "Centro", pickup: true, delivery: false };
+  const product = { id: "coffee", store_id: "pilot", name: "Café moído", description: "250 g",
+    price_cents: 1990, sale_price_cents: 1000, image_url: null, stock: 2, category: "gastronomia" as const };
+  read.mockResolvedValue({ stores: [store], products: [
+    product,
+    { ...product, id: "cup", name: "Xícara", category: "casa", sale_price_cents: null },
+    { ...product, id: "sold", name: "Café esgotado", stock: 0 },
+  ] });
+  const page = open(<Marketplace />);
+  await screen.findByRole("heading", { name: "Café moído" });
+  expect(screen.getAllByRole("article")).toHaveLength(3);
+  expect(screen.queryByText(/Jarvis/)).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Casa e presentes" }));
+  expect(screen.getByRole("heading", { name: "Xícara" })).toBeVisible();
+  expect(screen.queryByText(/Jarvis/)).toBeNull();
+  page.unmount();
+  open(<ForYou />);
+  const reel = screen.getByRole("main", { name: "For You" });
+  expect(await within(reel).findByText(/Você explorou Casa e presentes/)).toBeVisible();
+  expect(within(reel).getAllByRole("article")[0]).toHaveAccessibleName("Xícara");
+  fireEvent.click(screen.getByRole("button", { name: "Limpar preferência do Jarvis" }));
+  expect(within(reel).getAllByRole("article")[0]).toHaveAccessibleName("Café moído");
+  expect(within(reel).getAllByRole("article")).toHaveLength(3);
 });
 
 function open(page: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
   return render(<QueryClientProvider client={client}>{page}</QueryClientProvider>);
 }
+
+it("mantém somente as vinte publicações mais recentes e atualiza o Início automaticamente", async () => {
+  vi.useFakeTimers();
+  const store = {
+    id: "pilot", slug: "cafe", name: "Café", description: "Loja local",
+    neighborhood: "Centro", pickup: true, delivery: false,
+  };
+  const products = Array.from({ length: 21 }, (_, index) => ({
+    id: `item-${index}`, store_id: "pilot", name: `Produto ${index}`, description: "250 g",
+    price_cents: 1990, image_url: null, stock: index === 20 ? 0 : 2,
+    published_at: new Date(Date.UTC(2026, 10, index + 1)).toISOString(),
+  }));
+  read.mockResolvedValueOnce({ stores: [store], products }).mockResolvedValue({
+    stores: [store], products: [...products, {
+      ...products[0]!, id: "new", name: "Nova publicação", published_at: "2026-12-08T12:00:00Z",
+    }],
+  });
+  open(<Marketplace />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  const cards = () => screen.getAllByRole("article");
+  expect(cards()).toHaveLength(20);
+  expect(cards()[0]).toHaveTextContent("Produto 20");
+  expect(cards()[0]).toHaveTextContent("Sem estoque");
+  expect(screen.queryByRole("heading", { name: "Produto 0" })).toBeNull();
+  await act(async () => { await vi.advanceTimersByTimeAsync(30_010); });
+  expect(cards()).toHaveLength(20);
+  expect(cards()[0]).toHaveTextContent("Nova publicação");
+  expect(screen.queryByRole("heading", { name: "Produto 1" })).toBeNull();
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("mostra todos os produtos no For You, um por cartão, com preços e disponibilidade", async () => {
+  vi.setSystemTime(new Date("2026-12-08T15:00:00Z"));
+  const store = {
+    id: "cafe", slug: "cafe", name: "Café da Praça", description: "Loja local",
+    neighborhood: "Centro", pickup: true, delivery: false,
+  };
+  const product = {
+    id: "coffee", store_id: "cafe", name: "Café moído", description: "250 g",
+    price_cents: 1990, sale_price_cents: 1000, image_url: null, stock: 2,
+  };
+  read.mockResolvedValue({
+    stores: [store, { ...store, id: "bakery", slug: "padaria", name: "Padaria" }],
+    products: [
+      product,
+      { ...product, id: "bread", store_id: "bakery", name: "Pão de hoje", sale_price_cents: null, promotion_date: "2026-12-08" },
+      { ...product, id: "sold", name: "Café esgotado", stock: 0 },
+      { ...product, id: "regular", name: "Preço normal", sale_price_cents: null },
+      { ...product, id: "expired", name: "Promoção antiga", sale_price_cents: null, promotion_date: "2026-12-07" },
+    ],
+  });
+  open(<ForYou />);
+  expect(within(screen.getByRole("navigation", { name: "Navegação inferior" }))
+    .getByRole("link", { name: "For You" })).toBeVisible();
+  const reel = screen.getByRole("main", { name: "For You" });
+  const coffee = await within(reel).findByRole("article", { name: "Café moído" });
+  expect(within(coffee).getByRole("link", { name: "Café da Praça" })).toBeVisible();
+  expect(within(coffee).getByRole("link", { name: "Comprar agora" })).toBeVisible();
+  expect(coffee).toHaveTextContent(/R\$\s*10,00/);
+  expect(within(reel).getByRole("article", { name: "Pão de hoje" })).toHaveTextContent("Promoção do dia");
+  expect(within(reel).getByRole("article", { name: "Café esgotado" })).toHaveTextContent("Sem estoque");
+  expect(within(reel).getByRole("article", { name: "Promoção antiga" })).not.toHaveTextContent("Promoção do dia");
+  expect(within(reel).getAllByRole("article")).toHaveLength(5);
+
+  const like = within(coffee).getByRole("button", { name: "Curtir" });
+  fireEvent.click(like);
+  expect(like).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(within(coffee).getByRole("button", { name: "Comentários" }));
+  const comments = await screen.findByRole("dialog", { name: "Comentários" });
+  fireEvent.change(within(comments).getByLabelText("Seu comentário"), { target: { value: "Gostei deste café" } });
+  fireEvent.click(within(comments).getByRole("button", { name: "Enviar comentário" }));
+  expect(within(comments).getByText("Gostei deste café")).toBeVisible();
+  expect(JSON.parse(localStorage.getItem("storepromo:reel:coffee") ?? "{}"))
+    .toEqual({ liked: true, comments: ["Gostei deste café"] });
+  localStorage.removeItem("storepromo:reel:coffee");
+  fireEvent.click(within(comments).getByRole("button", { name: "Close" }));
+  fireEvent.click(within(coffee).getByRole("button", { name: "Compartilhar" }));
+  expect(await screen.findByRole("textbox", { name: "Link do produto" }))
+    .toHaveValue(new URL("/lojas/cafe#produto-coffee", window.location.origin).href);
+});
 
 it("shows labelled examples locally until the Supabase catalog responds", async () => {
   read.mockRejectedValueOnce({ code: "PGRST205" }).mockResolvedValue({ stores: [], products: [] });

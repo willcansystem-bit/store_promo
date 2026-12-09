@@ -1077,6 +1077,29 @@ test("StorePromo protege cadastros, produtos e pastas das lojas", async (context
       (await db.query("select id from public.storepromo_products")).rows[0].id,
       product.id,
     );
+    await context.test("data publicações e republicações visíveis sem expor rascunhos", async () => {
+      const dates = "select id, published_at from public.storepromo_products where active order by published_at desc nulls last, id";
+      await assert.rejects(db.query(dates), { code: "42703" });
+      await db.exec("reset role");
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/202612080004_storepromo_product_publication.sql", import.meta.url),
+        "utf8",
+      ));
+      const original = (await db.query("select created_at from public.storepromo_products where id = $1", [product.id])).rows[0];
+      await identity("", "anon");
+      assert.deepEqual((await db.query(dates)).rows, [{ id: product.id, published_at: original.created_at }]);
+      await identity(owner);
+      await assert.rejects(db.query("update public.storepromo_products set published_at = null where id = $1", [product.id]), { code: "42501" });
+      await db.query("update public.storepromo_products set active = false where id = $1", [product.id]);
+      await identity("", "anon");
+      assert.deepEqual((await db.query(dates)).rows, []);
+      await identity(owner);
+      await db.query("update public.storepromo_products set active = true where id = $1", [product.id]);
+      const republished = (await db.query(dates)).rows[0];
+      assert.ok(republished.published_at > original.created_at);
+      await db.query("update public.storepromo_products set active = true where id = $1", [product.id]);
+      assert.deepEqual((await db.query(dates)).rows, [republished]);
+    });
     await identity(owner);
     await db.query("update public.storepromo_products set active=false where id=$1", [product.id]);
     await identity("", "anon");

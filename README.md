@@ -11,6 +11,8 @@ O StorePromo é um marketplace de lojas locais.
 
 No PowerShell, abra este diretório e rode os comandos abaixo. Em uma pasta de rede com erro de instalação, copie o projeto para um diretório local e execute os mesmos comandos na cópia.
 
+Se a unidade `E:` estiver indisponível e você já tiver o checkout em `C:`, rode os comandos direto no checkout local. Nesta máquina, o Node.js portátil também pode ser adicionado ao PATH da sessão com `$env:PATH = (Resolve-Path '.tools.local/node-v22.23.2-win-x64').Path + ';' + $env:PATH`.
+
 ```powershell
 npm.cmd exec --yes --package=bun@1.4.5 -- bun install --frozen-lockfile
 npm.cmd exec --yes --package=bun@1.4.5 -- bun run dev --host 127.0.0.1 --port 5186 --strictPort

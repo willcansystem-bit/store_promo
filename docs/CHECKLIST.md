@@ -2,6 +2,25 @@
 
 ## Marketplace de lojas locais
 
+- [x] Suavizar a tipografia e os botões do StorePromo, com pesos menores, botões arredondados e ícones de traço fino na navegação e no For You. Em 08/12/2026, passaram TypeScript e 88 testes. A prévia serviu os estilos e ícones atualizados, e o CSS manteve áreas de toque de pelo menos 44 px nos controles principais.
+
+- [x] Aplicar azul-marinho na navegação, fundo claro e cartões brancos no tema padrão, e laranja queimado nas ações de compra. Em 08/12/2026, passaram TypeScript e 88 testes. A prévia serviu o botão de compra do For You e a nova folha de estilo. O contraste calculado entre o texto branco e o botão laranja foi de 5,77:1.
+
+- [x] Ajustar os cartões do For You com bordas, foto inteira, curtida e comentários locais, compartilhamento e link direto de compra. Em 08/12/2026, passaram TypeScript, 88 testes e a verificação da rota e do CSS na prévia. O teste específico conferiu o registro local, o link para compartilhar manualmente e a exibição do botão de compra.
+- [ ] Homologar o enquadramento das fotos e os controles do For You em tela de celular, incluindo o compartilhamento nativo.
+
+- [x] Exibir todos os produtos publicados no For You, em cartões com altura de tela e encaixe durante a rolagem vertical. Em 08/12/2026, passaram TypeScript e 88 testes. A prévia respondeu HTTP 200 com três produtos, menu inferior e CSS de encaixe. O teste conferiu produtos em promoção, com preço normal e esgotados.
+- [ ] Conferir o gesto de deslizar e o encaixe do feed For You em um celular físico.
+
+- [x] Manter o layout móvel do StorePromo em telas grandes, com conteúdo centralizado de até 430 px, grades ajustadas à largura do app e menu inferior centralizado. Em 08/12/2026, passaram 88 testes e a prévia serviu a página For You e o CSS atualizado.
+- [ ] Conferir visualmente o layout móvel fixo no navegador e em um celular físico. Em 08/12/2026, a inspeção automatizada do navegador ficou sem resultado.
+
+- [x] Adicionar a página For You ao menu do comprador, com rolagem vertical e promoções agrupadas por loja. Em 08/12/2026, passaram TypeScript, 88 testes e o build demonstrativo. O teste conferiu duas lojas, ofertas disponíveis e a exclusão de itens esgotados, sem desconto ou com selo vencido. A rota `/for-you` respondeu HTTP 200 com o menu ativo e o link para o produto na prévia.
+
+- [x] Recomendar produtos na seção Para você com Jarvis. Em 08/12/2026, passaram TypeScript, 87 testes de interface e integração simulada e o build demonstrativo. Os testes conferiram ofertas, preferência por categoria na sessão da aba, limpeza da preferência, produtos esgotados e uso da busca. A vitrine demonstrativa respondeu HTTP 200 na porta 5197 com a seção Jarvis.
+
+- [x] Instalar as dependências no checkout local do StorePromo. Em 08/12/2026, Node.js 22.23.2 e Bun 1.4.5 instalaram 445 pacotes com `--frozen-lockfile`. Passaram TypeScript, 86 testes de interface e integração simulada, 29 testes de banco e o build demonstrativo.
+
 Manter a navegação inferior e os cartões translúcidos do StorePromo com tema claro próprio e opção de tema escuro.
 
 - [x] Aplicar o visual do Giro+ à vitrine, à lista de lojas e à área do lojista. Em 04/12/2026, TypeScript, build e 37 testes de interface passaram. O preview respondeu HTTP 200 nas quatro telas e serviu o CSS. O navegador integrado do VS Code exibiu a vitrine e os atalhos Início, Lojas e Lojista.

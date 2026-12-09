@@ -159,7 +159,7 @@ export function ProductCheckout({
     <div className="sp-product-checkout">
       <button
         type="button"
-        className="sp-product-action w-full"
+        className={canStart ? "sp-product-action sp-purchase-action w-full" : "sp-product-action w-full"}
         disabled={!canStart}
         aria-expanded={canStart && open}
         aria-controls={canStart ? panelId : undefined}
@@ -240,7 +240,7 @@ export function ProductCheckout({
               </Link>
             )
           ) : (
-            <button type="submit" className="sp-button" disabled={busy}>
+            <button type="submit" className="sp-button sp-purchase-action" disabled={busy}>
               {simulation
                 ? "Confirmar compra de teste"
                 : busy

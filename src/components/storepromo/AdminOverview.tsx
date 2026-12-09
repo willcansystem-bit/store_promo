@@ -66,7 +66,7 @@ export function AdminIndicators({
           </button>
         )}
       </div>
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <dl className="grid grid-cols-2 gap-2">
         {indicators.map(({ name, value }) => (
           <div key={name} className="flex flex-col rounded-2xl border border-border bg-card/60 p-3">
             <dt className="text-xs text-muted-foreground">{name}</dt>

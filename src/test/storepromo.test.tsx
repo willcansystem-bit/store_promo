@@ -92,11 +92,10 @@ describe("Vitrine do StorePromo", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Nenhum produto corresponde aos filtros");
   });
 
-  it("combina categorias com ofertas e separa produtos esgotados", () => {
+  it("combina categorias com ofertas e identifica produtos esgotados", () => {
     openMarketplace();
     const allOffers = screen.getByRole("button", { name: "Só ofertas" });
-    const section = screen.getByRole("region", { name: "Produtos esgotados" });
-    const soldOut = within(section).getByRole("article");
+    const soldOut = screen.getByRole("heading", { name: "Arranjo da Estação" }).closest("article");
     expect(soldOut).toHaveTextContent("Arranjo da Estação");
     expect(soldOut).toHaveTextContent("Sem estoque");
     expect(soldOut).not.toHaveTextContent(/desconto/i);

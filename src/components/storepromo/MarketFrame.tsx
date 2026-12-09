@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { Home, Moon, Shield, Store, Sun, UserRound } from "lucide-react";
+import { Home, Moon, Shield, Sparkles, Store, Sun, UserRound } from "lucide-react";
 
 const buyerHome = { to: "/", label: "Vitrine", icon: Home } as const;
 
 const navigation = {
   buyer: [
     { ...buyerHome, label: "Início" },
+    { to: "/for-you", label: "For You", icon: Sparkles },
     { to: "/lojas", label: "Lojas", icon: Store },
     { to: "/conta", label: "Conta", icon: UserRound },
   ],
@@ -27,11 +28,15 @@ function toggleTheme() {
   }
 }
 
-export function MarketFrame({ children, area = "buyer" }: { children: ReactNode; area?: Area }) {
+export function MarketFrame({
+  children,
+  area = "buyer",
+  immersive = false,
+}: { children: ReactNode; area?: Area; immersive?: boolean }) {
   return (
-    <div className="sp-market">
+    <div className={immersive ? "sp-market sp-market-immersive" : "sp-market"}>
       <div className="sp-surface">
-        <header className="sp-header">
+        {!immersive && <header className="sp-header">
           <div className="sp-header-content">
             <Link to="/" aria-label="StorePromo — início" className="sp-brand">
               <Store className="sp-brand-icon" aria-hidden="true" />
@@ -52,7 +57,7 @@ export function MarketFrame({ children, area = "buyer" }: { children: ReactNode;
               <Sun className="sp-theme-sun" size={18} aria-hidden="true" />
             </button>
           </div>
-        </header>
+        </header>}
         {children}
       </div>
       <nav aria-label="Navegação inferior" className="sp-dock" data-area={area}>
@@ -63,7 +68,7 @@ export function MarketFrame({ children, area = "buyer" }: { children: ReactNode;
             activeOptions={{ exact: to !== "/lojas", includeSearch: false }}
             className="sp-dock-link"
           >
-            <Icon className="size-5" aria-hidden="true" />
+            <Icon size={18} strokeWidth={1.65} aria-hidden="true" />
             {label}
           </Link>
         ))}

@@ -18,6 +18,7 @@ import { Route as ConfiguracoesRouteImport } from './routes/configuracoes'
 import { Route as ContaRouteImport } from './routes/conta'
 import { Route as ContatoRouteImport } from './routes/contato'
 import { Route as EntrarRouteImport } from './routes/entrar'
+import { Route as ForYouRouteImport } from './routes/for-you'
 import { Route as FuncoesRouteImport } from './routes/funcoes'
 import { Route as GiroRouteImport } from './routes/giro'
 import { Route as MetricasRouteImport } from './routes/metricas'
@@ -76,6 +77,11 @@ const ContatoRoute = ContatoRouteImport.update({
 const EntrarRoute = EntrarRouteImport.update({
   id: '/entrar',
   path: '/entrar',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForYouRoute = ForYouRouteImport.update({
+  id: '/for-you',
+  path: '/for-you',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FuncoesRoute = FuncoesRouteImport.update({
@@ -159,6 +165,7 @@ export interface FileRoutesByFullPath {
   '/conta': typeof ContaRoute
   '/contato': typeof ContatoRoute
   '/entrar': typeof EntrarRoute
+  '/for-you': typeof ForYouRoute
   '/funcoes': typeof FuncoesRoute
   '/giro': typeof GiroRoute
   '/metricas': typeof MetricasRoute
@@ -184,6 +191,7 @@ export interface FileRoutesByTo {
   '/conta': typeof ContaRoute
   '/contato': typeof ContatoRoute
   '/entrar': typeof EntrarRoute
+  '/for-you': typeof ForYouRoute
   '/funcoes': typeof FuncoesRoute
   '/giro': typeof GiroRoute
   '/metricas': typeof MetricasRoute
@@ -210,6 +218,7 @@ export interface FileRoutesById {
   '/conta': typeof ContaRoute
   '/contato': typeof ContatoRoute
   '/entrar': typeof EntrarRoute
+  '/for-you': typeof ForYouRoute
   '/funcoes': typeof FuncoesRoute
   '/giro': typeof GiroRoute
   '/metricas': typeof MetricasRoute
@@ -237,6 +246,7 @@ export interface FileRouteTypes {
     | '/conta'
     | '/contato'
     | '/entrar'
+    | '/for-you'
     | '/funcoes'
     | '/giro'
     | '/metricas'
@@ -262,6 +272,7 @@ export interface FileRouteTypes {
     | '/conta'
     | '/contato'
     | '/entrar'
+    | '/for-you'
     | '/funcoes'
     | '/giro'
     | '/metricas'
@@ -287,6 +298,7 @@ export interface FileRouteTypes {
     | '/conta'
     | '/contato'
     | '/entrar'
+    | '/for-you'
     | '/funcoes'
     | '/giro'
     | '/metricas'
@@ -313,6 +325,7 @@ export interface RootRouteChildren {
   ContaRoute: typeof ContaRoute
   ContatoRoute: typeof ContatoRoute
   EntrarRoute: typeof EntrarRoute
+  ForYouRoute: typeof ForYouRoute
   FuncoesRoute: typeof FuncoesRoute
   GiroRoute: typeof GiroRoute
   MetricasRoute: typeof MetricasRoute
@@ -392,6 +405,13 @@ declare module '@tanstack/react-router' {
       path: '/entrar'
       fullPath: '/entrar'
       preLoaderRoute: typeof EntrarRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/for-you': {
+      id: '/for-you'
+      path: '/for-you'
+      fullPath: '/for-you'
+      preLoaderRoute: typeof ForYouRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/funcoes': {
@@ -505,6 +525,7 @@ const rootRouteChildren: RootRouteChildren = {
   ContaRoute: ContaRoute,
   ContatoRoute: ContatoRoute,
   EntrarRoute: EntrarRoute,
+  ForYouRoute: ForYouRoute,
   FuncoesRoute: FuncoesRoute,
   GiroRoute: GiroRoute,
   MetricasRoute: MetricasRoute,

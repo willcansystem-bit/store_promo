@@ -226,7 +226,12 @@ export function saveDemoLoyaltyRate(id: string, bps: number) {
 
 export function getDemoCatalog(stores: readonly DemoStore[]) {
   const published = stores.filter((store) => store.status === "approved");
-  return { stores: published, products: published.flatMap((store) => store.catalog) };
+  return {
+    stores: published,
+    products: published.flatMap((store) =>
+      store.catalog.map((product) => ({ ...product, published_at: product.published_at ?? store.createdAt })),
+    ),
+  };
 }
 
 export function getDemoMetrics(stores: readonly DemoStore[]) {

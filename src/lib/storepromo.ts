@@ -39,6 +39,7 @@ export type ProductOfferFields = DailyPromotionFields & {
 export type ProductVariant = { id: string; name: string; stock: number };
 
 export type Product = ProductOfferFields & {
+  published_at?: string | null;
   made_to_order?: boolean;
   variants?: ProductVariant[];
   id: string;
@@ -258,26 +259,29 @@ async function readMerchantProductsWithStock(
   return { items: legacy.data, offersAvailable: false };
 }
 
-async function readPublicProducts() {
+async function readPublicProductFields(withPublishedAt: boolean) {
   const table = storepromoClient().from("storepromo_products");
-  const withAvailability = await table
-    .select(`${productFields},${offerFields},variants,made_to_order`)
+  const select = <Fields extends string>(fields: Fields) => table
+    .select(withPublishedAt ? `${fields},published_at` as const : fields)
     .eq("active", true)
-    .order("name");
+    .order(withPublishedAt ? "published_at" : "name", { ascending: !withPublishedAt, nullsFirst: false })
+    .order("id");
+  const withAvailability = await select(`${productFields},${offerFields},variants,made_to_order`);
   if (!isMissingColumn(withAvailability.error?.code)) return withAvailability;
 
-  const current = await table
-    .select(`${productFields},${offerFields},variants`)
-    .eq("active", true)
-    .order("name");
+  const current = await select(`${productFields},${offerFields},variants`);
   if (!isMissingColumn(current.error?.code)) return current;
 
-  const withOffers = await table
-    .select(`${productFields},${offerFields}`)
-    .eq("active", true)
-    .order("name");
+  const withOffers = await select(`${productFields},${offerFields}`);
   if (!isMissingColumn(withOffers.error?.code)) return withOffers;
-  return table.select(productFields).eq("active", true).order("name");
+  return select(productFields);
+}
+
+async function readPublicProducts() {
+  const current = await readPublicProductFields(true);
+  return isMissingColumn(current.error?.code) || current.error?.code === "42501"
+    ? readPublicProductFields(false)
+    : current;
 }
 
 export async function readSellerProfile() {
