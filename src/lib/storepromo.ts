@@ -261,11 +261,12 @@ async function readMerchantProductsWithStock(
 
 async function readPublicProductFields(withPublishedAt: boolean) {
   const table = storepromoClient().from("storepromo_products");
-  const select = <Fields extends string>(fields: Fields) => table
-    .select(withPublishedAt ? `${fields},published_at` as const : fields)
+  const select = (fields: string) => table
+    .select(withPublishedAt ? `${fields},published_at` : fields)
     .eq("active", true)
     .order(withPublishedAt ? "published_at" : "name", { ascending: !withPublishedAt, nullsFirst: false })
-    .order("id");
+    .order("id")
+    .overrideTypes<Omit<ProductRow, "active">[], { merge: false }>();
   const withAvailability = await select(`${productFields},${offerFields},variants,made_to_order`);
   if (!isMissingColumn(withAvailability.error?.code)) return withAvailability;
 

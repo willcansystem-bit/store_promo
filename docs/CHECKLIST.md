@@ -2,6 +2,11 @@
 
 ## Marketplace de lojas locais
 
+- [x] Preparar o commit `subindo jarvis e ajustes` em 08/12/2026. Revisados os arquivos pendentes e os commits locais. `git diff --check origin/main` passou, e a lista de arquivos ficou sem configurações locais ou dependências instaladas.
+
+- [x] Mostrar indicações do Jarvis somente no For You e até 20 publicações em ordem decrescente de publicação no Início. Em 08/12/2026, passaram TypeScript, 89 testes de interface e 30 testes de banco. Os testes confirmaram a consulta automática a cada 30 segundos com a página ativa, a entrada de um item novo, a republicação e a exclusão de rascunhos da consulta pública. As duas rotas responderam HTTP 200 na prévia.
+- [ ] Aplicar a [migração da data de publicação](../supabase/migrations/202612080004_storepromo_product_publication.sql) no Supabase conectado e homologar uma publicação real na primeira posição do Início.
+
 - [x] Suavizar a tipografia e os botões do StorePromo, com pesos menores, botões arredondados e ícones de traço fino na navegação e no For You. Em 08/12/2026, passaram TypeScript e 88 testes. A prévia serviu os estilos e ícones atualizados, e o CSS manteve áreas de toque de pelo menos 44 px nos controles principais.
 
 - [x] Aplicar azul-marinho na navegação, fundo claro e cartões brancos no tema padrão, e laranja queimado nas ações de compra. Em 08/12/2026, passaram TypeScript e 88 testes. A prévia serviu o botão de compra do For You e a nova folha de estilo. O contraste calculado entre o texto branco e o botão laranja foi de 5,77:1.
