@@ -1,5 +1,5 @@
 import type { Product, Store } from "./storepromo";
-import { productCategories, type ProductCategory } from "./storepromo-offers";
+import type { ProductCategory } from "./storepromo-offers";
 
 type Candidate = {
   product: Product;
@@ -14,16 +14,9 @@ export function recommendProducts<T extends Candidate>(entries: T[], preferred: 
     .map((entry) => {
       const category = entry.product.category;
       const matchesPreference = Boolean(category && category === preferred);
-      const reason = matchesPreference && category
-        ? `Você explorou ${productCategories[category]}`
-        : entry.promotionBadge
-          ? "Em destaque hoje"
-          : entry.offer
-            ? "Em oferta"
-            : "Disponível no catálogo local";
       const score = (matchesPreference ? 300 : 0) + (entry.promotionBadge ? 200 : 0)
         + (entry.offer ? 100 + entry.offer.percent : 0);
-      return { entry, reason, score };
+      return { entry, score };
     })
     .sort((a, b) => b.score - a.score);
 
@@ -33,5 +26,5 @@ export function recommendProducts<T extends Candidate>(entries: T[], preferred: 
     seenStores.add(entry.seller.id);
     return true;
   });
-  return recommendations.slice(0, 3);
+  return recommendations.slice(0, 3).map(({ entry }) => entry);
 }

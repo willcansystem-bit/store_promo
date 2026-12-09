@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ForYou, Marketplace, StoreDirectory } from "@/components/storepromo/Marketplace";
+import { Promo, Marketplace, StoreDirectory } from "@/components/storepromo/Marketplace";
 import { readCatalog } from "@/lib/storepromo";
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
@@ -27,32 +27,35 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it("mostra as indicações do Jarvis apenas no For You e usa a categoria explorada no Início", async () => {
+it("mostra Indicação apenas na aba Promo e usa a categoria explorada no Início", async () => {
   const store = { id: "pilot", slug: "cafe", name: "Café", description: "Loja local",
     neighborhood: "Centro", pickup: true, delivery: false };
   const product = { id: "coffee", store_id: "pilot", name: "Café moído", description: "250 g",
     price_cents: 1990, sale_price_cents: 1000, image_url: null, stock: 2, category: "gastronomia" as const };
   read.mockResolvedValue({ stores: [store], products: [
     product,
-    { ...product, id: "cup", name: "Xícara", category: "casa", sale_price_cents: null },
+    { ...product, id: "cup", name: "Xícara", category: "casa", sale_price_cents: 1790 },
     { ...product, id: "sold", name: "Café esgotado", stock: 0 },
   ] });
   const page = open(<Marketplace />);
   await screen.findByRole("heading", { name: "Café moído" });
   expect(screen.getAllByRole("article")).toHaveLength(3);
-  expect(screen.queryByText(/Jarvis/)).toBeNull();
+  expect(screen.queryByText("Indicação")).toBeNull();
 
+  fireEvent.click(screen.getByRole("button", { name: "Filtros" }));
   fireEvent.click(screen.getByRole("button", { name: "Casa e presentes" }));
   expect(screen.getByRole("heading", { name: "Xícara" })).toBeVisible();
-  expect(screen.queryByText(/Jarvis/)).toBeNull();
+  expect(screen.queryByText("Indicação")).toBeNull();
   page.unmount();
-  open(<ForYou />);
-  const reel = screen.getByRole("main", { name: "For You" });
-  expect(await within(reel).findByText(/Você explorou Casa e presentes/)).toBeVisible();
+  open(<Promo />);
+  const reel = screen.getByRole("main", { name: "Promo" });
+  expect(await within(reel).findByText("Indicação")).toBeVisible();
+  expect(within(reel).queryByText(/Jarvis|Você explorou/)).not.toBeInTheDocument();
   expect(within(reel).getAllByRole("article")[0]).toHaveAccessibleName("Xícara");
-  fireEvent.click(screen.getByRole("button", { name: "Limpar preferência do Jarvis" }));
+  fireEvent.click(screen.getByRole("button", { name: "Limpar preferência" }));
   expect(within(reel).getAllByRole("article")[0]).toHaveAccessibleName("Café moído");
-  expect(within(reel).getAllByRole("article")).toHaveLength(3);
+  expect(within(reel).getAllByRole("article")).toHaveLength(2);
+  expect(within(reel).queryByRole("article", { name: "Café esgotado" })).not.toBeInTheDocument();
 });
 
 function open(page: React.ReactNode) {
@@ -90,7 +93,7 @@ it("mantém somente as vinte publicações mais recentes e atualiza o Início au
   expect(read).toHaveBeenCalledTimes(2);
 });
 
-it("mostra todos os produtos no For You, um por cartão, com preços e disponibilidade", async () => {
+it("mostra na aba Promo apenas descontos e selos vigentes", async () => {
   vi.setSystemTime(new Date("2026-12-08T15:00:00Z"));
   const store = {
     id: "cafe", slug: "cafe", name: "Café da Praça", description: "Loja local",
@@ -110,34 +113,46 @@ it("mostra todos os produtos no For You, um por cartão, com preços e disponibi
       { ...product, id: "expired", name: "Promoção antiga", sale_price_cents: null, promotion_date: "2026-12-07" },
     ],
   });
-  open(<ForYou />);
+  open(<Promo />);
   expect(within(screen.getByRole("navigation", { name: "Navegação inferior" }))
-    .getByRole("link", { name: "For You" })).toBeVisible();
-  const reel = screen.getByRole("main", { name: "For You" });
+    .getByRole("link", { name: "Promo" })).toBeVisible();
+  const reel = screen.getByRole("main", { name: "Promo" });
   const coffee = await within(reel).findByRole("article", { name: "Café moído" });
   expect(within(coffee).getByRole("link", { name: "Café da Praça" })).toBeVisible();
   expect(within(coffee).getByRole("link", { name: "Comprar agora" })).toBeVisible();
   expect(coffee).toHaveTextContent(/R\$\s*10,00/);
   expect(within(reel).getByRole("article", { name: "Pão de hoje" })).toHaveTextContent("Promoção do dia");
-  expect(within(reel).getByRole("article", { name: "Café esgotado" })).toHaveTextContent("Sem estoque");
-  expect(within(reel).getByRole("article", { name: "Promoção antiga" })).not.toHaveTextContent("Promoção do dia");
-  expect(within(reel).getAllByRole("article")).toHaveLength(5);
+  expect(within(reel).queryByRole("article", { name: "Café esgotado" })).not.toBeInTheDocument();
+  expect(within(reel).queryByRole("article", { name: "Preço normal" })).not.toBeInTheDocument();
+  expect(within(reel).queryByRole("article", { name: "Promoção antiga" })).not.toBeInTheDocument();
+  expect(within(reel).getAllByRole("article")).toHaveLength(2);
 
   const like = within(coffee).getByRole("button", { name: "Curtir" });
-  fireEvent.click(like);
-  expect(like).toHaveAttribute("aria-pressed", "true");
+  expect(like).toHaveAttribute("aria-pressed", "false");
   fireEvent.click(within(coffee).getByRole("button", { name: "Comentários" }));
   const comments = await screen.findByRole("dialog", { name: "Comentários" });
   fireEvent.change(within(comments).getByLabelText("Seu comentário"), { target: { value: "Gostei deste café" } });
   fireEvent.click(within(comments).getByRole("button", { name: "Enviar comentário" }));
   expect(within(comments).getByText("Gostei deste café")).toBeVisible();
   expect(JSON.parse(localStorage.getItem("storepromo:reel:coffee") ?? "{}"))
-    .toEqual({ liked: true, comments: ["Gostei deste café"] });
+    .toEqual({ liked: false, comments: ["Gostei deste café"] });
   localStorage.removeItem("storepromo:reel:coffee");
   fireEvent.click(within(comments).getByRole("button", { name: "Close" }));
   fireEvent.click(within(coffee).getByRole("button", { name: "Compartilhar" }));
   expect(await screen.findByRole("textbox", { name: "Link do produto" }))
     .toHaveValue(new URL("/lojas/cafe#produto-coffee", window.location.origin).href);
+});
+
+it("mostra um aviso quando o catálogo só tem produtos com preço normal", async () => {
+  read.mockResolvedValue({
+    stores: [{ id: "cafe", slug: "cafe", name: "Café", description: "",
+      neighborhood: "Centro", pickup: true, delivery: false }],
+    products: [{ id: "coffee", store_id: "cafe", name: "Café moído", description: "250 g",
+      price_cents: 1990, image_url: null, stock: 2 }],
+  });
+  open(<Promo />);
+  expect(await screen.findByText("Nenhuma promoção disponível no momento.")).toBeVisible();
+  expect(screen.queryByRole("article")).not.toBeInTheDocument();
 });
 
 it("shows labelled examples locally until the Supabase catalog responds", async () => {
@@ -226,9 +241,61 @@ it("exibe na foto apenas o selo da data da promoção em São Paulo", async () =
   expect((await screen.findByText("Especial da casa")).closest(".sp-card-image")).toBeTruthy();
   expect(screen.getByText("Promoção do dia").closest(".sp-card-image")).toBeTruthy();
   expect(screen.queryByText("Especial de amanhã")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Filtros" }));
   fireEvent.click(screen.getByRole("button", { name: "Só ofertas" }));
   expect(screen.queryByRole("heading", { name: "Café de amanhã" })).toBeNull();
   expect(screen.getByRole("heading", { name: "Café do dia" })).toBeVisible();
+});
+
+it("retira selo e desconto no instante do vencimento, com a vitrine e a Promo abertas", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-09T15:00:00Z"));
+  const store = {
+    id: "pilot", slug: "cafe", name: "Café", description: "Loja local",
+    neighborhood: "Centro", pickup: true, delivery: false,
+  };
+  const product = {
+    id: "coffee", store_id: "pilot", name: "Café com oferta", description: "Xícara",
+    price_cents: 2000, sale_price_cents: 1000, image_url: null, stock: 2,
+    promotion_date: "2026-12-09", promotion_label: "Oferta com prazo",
+    promotion_expires_at: "2026-12-09T15:00:15Z",
+  };
+  read.mockResolvedValue({ stores: [store], products: [product] });
+  const storefront = within(open(<Marketplace />).container);
+  const promo = within(open(<Promo />).container);
+  await act(async () => { await vi.advanceTimersByTimeAsync(14_999); });
+
+  expect(storefront.getByText("Oferta com prazo")).toBeVisible();
+  expect(storefront.getByRole("article")).toHaveTextContent(/R\$\s*10,00/);
+  expect(promo.getByRole("article", { name: product.name })).toBeVisible();
+
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+
+  expect(storefront.queryByText("Oferta com prazo")).not.toBeInTheDocument();
+  expect(storefront.getByRole("heading", { name: product.name })).toBeVisible();
+  expect(storefront.getByRole("article")).toHaveTextContent(/R\$\s*20,00/);
+  expect(storefront.getByRole("article")).not.toHaveTextContent(/R\$\s*10,00/);
+  expect(promo.queryByRole("article")).not.toBeInTheDocument();
+  expect(promo.getByText("Nenhuma promoção disponível no momento.")).toBeVisible();
+});
+
+it("mostra a foto da loja na lista pública e no perfil", async () => {
+  const photo = "/loja-teste.webp";
+  read.mockResolvedValue({
+    stores: [{
+      id: "pilot", slug: "cafe", name: "Café Local", description: "Loja local",
+      neighborhood: "Centro", pickup: true, delivery: false, avatar_url: photo,
+    }],
+    products: [],
+  });
+  const directory = open(<StoreDirectory />);
+  const card = await screen.findByRole("article");
+  expect(card.querySelector(".sp-store-avatar")).toHaveAttribute("src", photo);
+  directory.unmount();
+
+  const profile = open(<Marketplace storeSlug="cafe" />);
+  await screen.findByRole("heading", { level: 1, name: "Café Local" });
+  expect(profile.container.querySelector(".sp-store-avatar")).toHaveAttribute("src", photo);
 });
 
 it("keeps examples hidden for other failures", async () => {

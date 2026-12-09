@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ProductManager } from "@/components/storepromo/ProductManager";
+import type { Registration } from "@/lib/storepromo";
 
 const mocked = vi.hoisted(() => ({
   readMerchantProducts: vi.fn(),
@@ -36,13 +37,30 @@ beforeEach(() => {
   mocked.maybeSingle.mockResolvedValue({ error: null, data: { id: item.id } });
 });
 
-function openManager() {
+afterEach(() => vi.useRealTimers());
+
+function openManager(storeStatus: Registration["status"] = "approved") {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ProductManager storeId="store-one" />
+      <ProductManager storeId="store-one" storeStatus={storeStatus} />
     </QueryClientProvider>,
   );
 }
+
+it.each([
+  ["approved", "Publicado"],
+  ["pending", "Ativo · aguardando aprovação da loja"],
+  ["suspended", "Ativo · loja suspensa"],
+] as const)("mostra a publicação conforme o status %s da loja", async (storeStatus, label) => {
+  mocked.readMerchantProducts.mockResolvedValue({
+    items: [item, { ...item, id: "draft", active: false }],
+    offersAvailable: true,
+  });
+  openManager(storeStatus);
+  const [active, draft] = await screen.findAllByRole("listitem");
+  expect(active).toHaveTextContent(label);
+  expect(draft).toHaveTextContent("Rascunho");
+});
 
 it("valida o preço e salva a oferta no produto existente da própria loja", async () => {
   openManager();
@@ -100,6 +118,37 @@ it("grava a data e o selo do lojista e limpa os dois ao desmarcar a promoção",
   await waitFor(() => expect(mocked.update).toHaveBeenLastCalledWith(expect.objectContaining({
     promotion_date: null, promotion_label: null,
   })));
+});
+
+it("grava o fim da promoção no horário de Brasília e impede um novo prazo vencido", async () => {
+  vi.setSystemTime(new Date("2026-12-09T15:00:00Z"));
+  mocked.readMerchantProducts.mockResolvedValue({
+    items: [item], offersAvailable: true, dailyPromotionsAvailable: true, promotionExpiryAvailable: true,
+  });
+  openManager();
+  const row = within(await screen.findByRole("listitem"));
+  fireEvent.click(row.getByText("Editar categoria e oferta"));
+  const expiry = row.getByLabelText(/Fim da promoção/);
+  const save = row.getByRole("button", { name: "Salvar oferta" });
+
+  fireEvent.change(expiry, { target: { value: "2026-12-09T12:10" } });
+  fireEvent.click(save);
+  expect(await screen.findByText(/Defina um preço promocional ou um selo/)).toBeVisible();
+  expect(mocked.update).not.toHaveBeenCalled();
+  fireEvent.change(row.getByLabelText(/Preço promocional em reais/), { target: { value: "32,90" } });
+
+  fireEvent.change(expiry, { target: { value: "2026-12-09T11:59" } });
+  fireEvent.click(save);
+  expect(await screen.findByText(/Escolha um fim no futuro/)).toBeVisible();
+  expect(mocked.update).not.toHaveBeenCalled();
+
+  fireEvent.change(expiry, { target: { value: "2026-12-09T12:10" } });
+  fireEvent.click(save);
+  expect(await screen.findByText("Categoria e oferta atualizadas.")).toBeVisible();
+  expect(mocked.update).toHaveBeenCalledWith({
+    category: null, sale_price_cents: 3290,
+    promotion_date: null, promotion_label: null, promotion_expires_at: "2026-12-09T15:10:00.000Z",
+  });
 });
 
 it("salva variantes com o estoque total e a revisão do produto", async () => {

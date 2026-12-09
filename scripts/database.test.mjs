@@ -1646,6 +1646,238 @@ test("StorePromo protege cadastros, produtos e pastas das lojas", async (context
       assert.deepEqual((await db.query("select user_id from public.storepromo_buyer_profiles")).rows, [{ user_id: owner }]);
       await assert.rejects(db.query(profiles), { code: "42501" });
     });
+
+    await context.test("favoritos de loja são privados e aceitam apenas lojas aprovadas", async () => {
+      await db.exec("reset role");
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/202612090001_storepromo_store_favorites.sql", import.meta.url),
+        "utf8",
+      ));
+      await db.query("update public.storepromo_stores set status = 'approved' where id = $1", [store.id]);
+      const list = () => db.query("select user_id, store_id from public.storepromo_store_favorites");
+      const favorite = () => db.query(
+        "insert into public.storepromo_store_favorites (store_id) values ($1) on conflict (user_id, store_id) do nothing",
+        [store.id],
+      );
+      const remove = (id) => db.query("delete from public.storepromo_store_favorites where user_id = $1", [id]);
+
+      await identity("", "anon");
+      await assert.rejects(list(), { code: "42501" });
+      await assert.rejects(favorite(), { code: "42501" });
+      await identity(owner);
+      assert.equal((await favorite()).affectedRows, 1);
+      assert.equal((await favorite()).affectedRows, 0);
+      assert.deepEqual((await list()).rows, [{ user_id: owner, store_id: store.id }]);
+      await identity(other);
+      assert.deepEqual((await list()).rows, []);
+      assert.equal((await remove(owner)).affectedRows, 0);
+      await assert.rejects(db.query(
+        "insert into public.storepromo_store_favorites (user_id, store_id) values ($1, $2)",
+        [owner, store.id],
+      ), { code: "42501" });
+      await favorite();
+      await identity(owner);
+      assert.equal((await remove(owner)).affectedRows, 1);
+      assert.deepEqual((await list()).rows, []);
+      await identity(other);
+      assert.deepEqual((await list()).rows, [{ user_id: other, store_id: store.id }]);
+
+      await db.exec("reset role");
+      await db.query("update public.storepromo_stores set status = 'suspended' where id = $1", [store.id]);
+      await identity(owner);
+      await assert.rejects(favorite(), { code: "42501" });
+    });
+
+    await context.test("favoritos de produto isolam compradores e exigem produto publicado em loja aprovada", async () => {
+      await db.exec("reset role");
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/202612090002_storepromo_product_favorites.sql", import.meta.url),
+        "utf8",
+      ));
+      await db.query("update public.storepromo_stores set status = 'approved' where id = $1", [store.id]);
+      await db.query("update public.storepromo_products set active = true where id = $1", [product.id]);
+      const list = () => db.query("select user_id, product_id from public.storepromo_product_favorites");
+      const favorite = () => db.query(
+        "insert into public.storepromo_product_favorites (product_id) values ($1) on conflict (user_id, product_id) do nothing",
+        [product.id],
+      );
+      const remove = (userId) => db.query(
+        "delete from public.storepromo_product_favorites where user_id = $1 and product_id = $2",
+        [userId, product.id],
+      );
+
+      await identity("", "anon");
+      await assert.rejects(list(), { code: "42501" });
+      await assert.rejects(favorite(), { code: "42501" });
+      await identity(owner);
+      assert.equal((await favorite()).affectedRows, 1);
+      assert.equal((await favorite()).affectedRows, 0);
+      assert.deepEqual((await list()).rows, [{ user_id: owner, product_id: product.id }]);
+      await identity(other);
+      assert.deepEqual((await list()).rows, []);
+      assert.equal((await remove(owner)).affectedRows, 0);
+      await assert.rejects(db.query(
+        "insert into public.storepromo_product_favorites (user_id, product_id) values ($1, $2)",
+        [owner, product.id],
+      ), { code: "42501" });
+      await favorite();
+      await identity(owner);
+      assert.equal((await remove(owner)).affectedRows, 1);
+      await identity(other);
+      assert.deepEqual((await list()).rows, [{ user_id: other, product_id: product.id }]);
+
+      await db.exec("reset role");
+      await db.query("update public.storepromo_products set active = false where id = $1", [product.id]);
+      await identity(owner);
+      await assert.rejects(favorite(), { code: "42501" });
+      await db.exec("reset role");
+      await db.query("update public.storepromo_products set active = true where id = $1", [product.id]);
+      await db.query("update public.storepromo_stores set status = 'suspended' where id = $1", [store.id]);
+      await identity(owner);
+      await assert.rejects(favorite(), { code: "42501" });
+    });
+
+    await context.test("curtidas têm contagem pública, sem duplicar reações nem expor compradores", async () => {
+      await db.exec("reset role");
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/202612090003_storepromo_product_likes.sql", import.meta.url),
+        "utf8",
+      ));
+      await db.query("update public.storepromo_stores set status = 'approved' where id = $1", [store.id]);
+      await db.query("update public.storepromo_products set active = true where id = $1", [product.id]);
+      const count = async () => (await db.query(
+        "select likes_count::int, liked from public.storepromo_product_like_counts(array[$1]::uuid[])",
+        [product.id],
+      )).rows;
+      const setLike = async (liked) => (await db.query(
+        "select likes_count::int, liked from public.storepromo_set_product_like($1, $2)",
+        [product.id, liked],
+      )).rows;
+
+      await identity("", "anon");
+      assert.deepEqual(await count(), [{ likes_count: 0, liked: false }]);
+      await assert.rejects(setLike(true), { code: "42501" });
+      await identity(owner);
+      assert.deepEqual(await setLike(true), [{ likes_count: 1, liked: true }]);
+      assert.deepEqual(await setLike(true), [{ likes_count: 1, liked: true }]);
+      await assert.rejects(db.query("select user_id from public.storepromo_product_likes"), { code: "42501" });
+      await identity(other);
+      assert.deepEqual(await count(), [{ likes_count: 1, liked: false }]);
+      assert.deepEqual(await setLike(true), [{ likes_count: 2, liked: true }]);
+      await identity(owner);
+      assert.deepEqual(await setLike(false), [{ likes_count: 1, liked: false }]);
+      await identity("", "anon");
+      assert.deepEqual(await count(), [{ likes_count: 1, liked: false }]);
+
+      await db.exec("reset role");
+      await db.query("update public.storepromo_products set active = false where id = $1", [product.id]);
+      await identity(owner);
+      assert.deepEqual(await count(), []);
+      await assert.rejects(setLike(true), { code: "42501" });
+      await db.exec("reset role");
+      await db.query("update public.storepromo_products set active = true where id = $1", [product.id]);
+      await db.query("update public.storepromo_stores set status = 'suspended' where id = $1", [store.id]);
+      await identity(owner);
+      assert.deepEqual(await count(), []);
+      await assert.rejects(setLike(true), { code: "42501" });
+    });
+
+    await context.test("o fim da promoção mantém a publicação e muda o preço de novos pedidos", async () => {
+      await db.exec("reset role");
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/202612090004_storepromo_promotion_expiry.sql", import.meta.url),
+        "utf8",
+      ));
+      await db.query("update public.storepromo_stores set status = 'approved', pickup = true where id = $1", [store.id]);
+      await db.query(
+        "update public.storepromo_products set active = true, made_to_order = false, variants = '[]', stock = 10, sale_price_cents = 1500, promotion_date = null, promotion_label = null where id = $1",
+        [product.id],
+      );
+      const setExpiry = (interval) => db.query(
+        "update public.storepromo_products set promotion_expires_at = clock_timestamp() + $2::interval where id = $1",
+        [product.id, interval],
+      );
+      const reserve = async (buyer) => (await db.query(
+        "select id, unit_price_cents from public.storepromo_reserve_checkout($1,$2,$3,null,1,'1234')",
+        [buyer, store.id, product.id],
+      )).rows[0];
+
+      await identity(other);
+      assert.equal((await setExpiry("1 hour")).affectedRows, 0);
+      await identity(owner);
+      assert.equal((await setExpiry("1 hour")).affectedRows, 1);
+      await identity("", "service_role");
+      const discounted = await reserve(owner);
+      assert.equal(discounted.unit_price_cents, 1500);
+
+      await identity(owner);
+      await setExpiry("-1 second");
+      await identity("", "anon");
+      const expired = (await db.query(
+        "select active, price_cents, promotion_expires_at < clock_timestamp() as expired from public.storepromo_products where id = $1",
+        [product.id],
+      )).rows[0];
+      assert.equal(expired.active, true);
+      assert.equal(expired.expired, true);
+      await identity("", "service_role");
+      assert.equal((await reserve(other)).unit_price_cents, expired.price_cents);
+      assert.deepEqual(await reserve(owner), discounted);
+    });
+
+    await context.test("o lojista troca apenas a foto da própria loja e o público vê a foto publicada", async () => {
+      await db.exec("reset role");
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/202612090005_storepromo_store_avatar.sql", import.meta.url),
+        "utf8",
+      ));
+      const first = store.id + "/3fdd01be-a121-43c9-977f-a3c68d111111.png";
+      const second = store.id + "/3fdd01be-a121-43c9-977f-a3c68d222222.webp";
+      const foreign = "55555555-5555-4555-8555-555555555555/3fdd01be-a121-43c9-977f-a3c68d333333.png";
+      const upload = (path) => db.query(
+        "insert into storage.objects (bucket_id, name) values ('storepromo-store-avatars', $1)",
+        [path],
+      );
+      const selectPhoto = async () => (await db.query(
+        "select avatar_path from public.storepromo_stores where id = $1", [store.id],
+      )).rows;
+      const update = (path) => db.query(
+        "update public.storepromo_stores set avatar_path = $2 where id = $1", [store.id, path],
+      );
+      const clean = (path) => db.query(
+        "delete from storage.objects where bucket_id = 'storepromo-store-avatars' and name = $1", [path],
+      );
+
+      await upload(foreign);
+      await identity("", "anon");
+      assert.deepEqual(await selectPhoto(), [{ avatar_path: null }]);
+      await assert.rejects(upload(first), { code: "42501" });
+      await assert.rejects(update(first), { code: "42501" });
+
+      await identity(other);
+      await assert.rejects(upload(first), { code: "42501" });
+      assert.equal((await update(first)).affectedRows, 0);
+
+      await identity(owner);
+      await assert.rejects(update(first), { code: "23503" });
+      await assert.rejects(update(foreign), { code: "23514" });
+      await assert.rejects(upload(store.id + "/not-an-image.svg"), { code: "42501" });
+      await upload(first);
+      assert.equal((await update(first)).affectedRows, 1);
+      assert.equal((await clean(first)).affectedRows, 0);
+      await identity("", "anon");
+      assert.deepEqual(await selectPhoto(), [{ avatar_path: first }]);
+
+      await identity(owner);
+      await upload(second);
+      assert.equal((await update(second)).affectedRows, 1);
+      await identity(other);
+      assert.equal((await clean(first)).affectedRows, 0);
+      await identity(owner);
+      assert.equal((await clean(first)).affectedRows, 1);
+      assert.equal((await clean(second)).affectedRows, 0);
+      await identity("", "anon");
+      assert.deepEqual(await selectPhoto(), [{ avatar_path: second }]);
+    });
   } finally {
     await db.close();
   }

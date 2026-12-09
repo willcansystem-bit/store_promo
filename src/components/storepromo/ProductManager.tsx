@@ -1,13 +1,17 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { storeImageExtension } from "@/lib/storepromo-images";
 import { brl, readMerchantProducts, storepromoClient } from "@/lib/storepromo";
-import type { ProductOfferFields } from "@/lib/storepromo";
+import type { ProductOfferFields, Registration } from "@/lib/storepromo";
 import {
   defaultPromotionLabel,
+  hasPromotionExpired,
   parsePrice,
+  parsePromotionDeadline,
   productCategories,
   promotionDay,
+  promotionDeadlineInput,
   promotionLabelLimit,
 } from "@/lib/storepromo-offers";
 import type { DailyPromotionFields, ProductCategory } from "@/lib/storepromo-offers";
@@ -15,12 +19,6 @@ import { ProductInventory } from "./ProductInventory";
 import type { Inventory } from "./ProductInventory";
 
 const bucket = "storepromo-product-photos";
-const maxBytes = 5 * 1024 * 1024;
-const extensions: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-};
 
 function readOfferFields(form: FormData, price: number): ProductOfferFields | null {
   const category = String(form.get("category") ?? "");
@@ -40,6 +38,37 @@ function readDailyPromotion(fields: FormData): DailyPromotionFields | null {
   const label = String(fields.get("promotion_label") ?? "").trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || label.length > promotionLabelLimit) return null;
   return { promotion_date: date, promotion_label: label || null };
+}
+
+function readPromotionExpiry(
+  fields: FormData, offer: ProductOfferFields, promotion: DailyPromotionFields, current?: string | null,
+): Pick<DailyPromotionFields, "promotion_expires_at"> | null {
+  const value = String(fields.get("promotion_expires_at") ?? "");
+  if (!value) return { promotion_expires_at: null };
+  const unchanged = current && promotionDeadlineInput(new Date(current)) === value;
+  if (!offer.sale_price_cents && !promotion.promotion_date) {
+    return unchanged ? { promotion_expires_at: null } : null;
+  }
+  const expiry = unchanged ? current : parsePromotionDeadline(value);
+  if (!expiry || (!unchanged && Date.parse(expiry) <= Date.now())) return null;
+
+  const date = promotion.promotion_date;
+  if (date && value <= date + "T00:00") return null;
+  return { promotion_expires_at: expiry };
+}
+
+function PromotionExpiryInput({ expiresAt }: { expiresAt?: string | null | undefined }) {
+  return (
+    <label>
+      Fim da promoção (opcional)
+      <input
+        type="datetime-local"
+        name="promotion_expires_at"
+        defaultValue={expiresAt ? promotionDeadlineInput(new Date(expiresAt)) : ""}
+      />
+      <span className="sp-demo">Horário de Brasília. Encerra o preço promocional e o selo.</span>
+    </label>
+  );
 }
 
 function DailyPromotionInputs({ product }: { product?: ProductOfferFields }) {
@@ -106,8 +135,21 @@ function OfferFields({ product }: { product?: ProductOfferFields }) {
 
 const invalidOffer = "Informe um preço promocional maior que zero e menor que o preço normal.";
 const invalidPromotion = "Escolha o dia da promoção e use até 32 caracteres no texto do selo.";
+const invalidExpiry = "Escolha um fim no futuro e depois do início da promoção. Defina um preço promocional ou um selo.";
 
-export function ProductManager({ storeId }: { storeId: string }) {
+const activeProductStatus: Record<Registration["status"], string> = {
+  approved: "Publicado",
+  pending: "Ativo · aguardando aprovação da loja",
+  suspended: "Ativo · loja suspensa",
+};
+
+export function ProductManager({
+  storeId,
+  storeStatus,
+}: {
+  storeId: string;
+  storeStatus: Registration["status"];
+}) {
   const cache = useQueryClient();
   const queryKey = ["storepromo", "merchant-products", storeId];
   const [busy, setBusy] = useState(false);
@@ -140,19 +182,20 @@ export function ProductManager({ storeId }: { storeId: string }) {
       setMessage(invalidPromotion);
       return;
     }
-    if (
-      !(photo instanceof File) ||
-      !photo.size ||
-      !extensions[photo.type] ||
-      photo.size > maxBytes
-    ) {
+    const expiry = products.data?.promotionExpiryAvailable ? readPromotionExpiry(fields, offer, promotion) : {};
+    if (!expiry) {
+      setMessage(invalidExpiry);
+      return;
+    }
+    const extension = storeImageExtension(photo);
+    if (!(photo instanceof File) || !extension) {
       setMessage("Selecione uma foto JPG, PNG ou WebP de até 5 MB.");
       return;
     }
     setMessage("");
     setBusy(true);
     const db = storepromoClient();
-    const imagePath = storeId + "/" + crypto.randomUUID() + "." + extensions[photo.type];
+    const imagePath = storeId + "/" + crypto.randomUUID() + "." + extension;
     try {
       const upload = await db.storage
         .from(bucket)
@@ -165,6 +208,7 @@ export function ProductManager({ storeId }: { storeId: string }) {
         price_cents: price,
         ...offer,
         ...promotion,
+        ...expiry,
         ...(onDemand ? { made_to_order: true } : {}),
         stock,
         image_path: imagePath,
@@ -212,7 +256,9 @@ export function ProductManager({ storeId }: { storeId: string }) {
     }
   }
 
-  async function saveOffer(event: FormEvent<HTMLFormElement>, id: string, price: number) {
+  async function saveOffer(
+    event: FormEvent<HTMLFormElement>, id: string, price: number, currentExpiry?: string | null,
+  ) {
     event.preventDefault();
     if (busy) return;
     const fields = new FormData(event.currentTarget);
@@ -228,12 +274,19 @@ export function ProductManager({ storeId }: { storeId: string }) {
       return;
     }
 
+    const expiry = products.data?.promotionExpiryAvailable
+      ? readPromotionExpiry(fields, offer, promotion, currentExpiry) : {};
+    if (!expiry) {
+      setMessage(invalidExpiry);
+      return;
+    }
+
     setBusy(true);
     setMessage("");
     try {
       const { error } = await storepromoClient()
         .from("storepromo_products")
-        .update({ ...offer, ...promotion })
+        .update({ ...offer, ...promotion, ...expiry })
         .eq("id", id)
         .eq("store_id", storeId)
         .select("id")
@@ -304,6 +357,10 @@ export function ProductManager({ storeId }: { storeId: string }) {
         </label>
         {products.data?.offersAvailable && <OfferFields />}
         {products.data?.dailyPromotionsAvailable && <DailyPromotionInputs />}
+        {products.data?.promotionExpiryAvailable && <PromotionExpiryInput />}
+        {products.data?.promotionExpiryAvailable === false && (
+          <p className="sp-demo">O prazo de promoção depende da atualização do Supabase.</p>
+        )}
         {products.data && products.data.dailyPromotionsAvailable === false && (
           <p className="sp-demo">O selo Promoção do dia depende da atualização do Supabase.</p>
         )}
@@ -369,10 +426,12 @@ export function ProductManager({ storeId }: { storeId: string }) {
                 <span>
                   {brl.format(product.price_cents / 100)} ·{" "}
                   {product.made_to_order ? "Feito sob pedido" : product.stock + " em estoque"} ·{" "}
-                  {product.active ? "Publicado" : "Rascunho"}
+                  {product.active ? activeProductStatus[storeStatus] : "Rascunho"}
                 </span>
                 {product.sale_price_cents != null && (
-                  <p>Preço promocional {brl.format(product.sale_price_cents / 100)}</p>
+                  <p>{hasPromotionExpired(product)
+                    ? "Promoção encerrada"
+                    : "Preço promocional " + brl.format(product.sale_price_cents / 100)}</p>
                 )}
                 {revision !== undefined && (
                   <details className="mt-2">
@@ -397,10 +456,11 @@ export function ProductManager({ storeId }: { storeId: string }) {
                     </summary>
                     <form
                       className="sp-form"
-                      onSubmit={(event) => void saveOffer(event, product.id, product.price_cents)}
+                      onSubmit={(event) => void saveOffer(event, product.id, product.price_cents, product.promotion_expires_at)}
                     >
                       <OfferFields product={product} />
                       {products.data.dailyPromotionsAvailable && <DailyPromotionInputs product={product} />}
+                      {products.data.promotionExpiryAvailable && <PromotionExpiryInput expiresAt={product.promotion_expires_at} />}
                       <button className="sp-outline" disabled={busy}>
                         Salvar oferta
                       </button>

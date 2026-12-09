@@ -1,7 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { ForYou } from "@/components/storepromo/Marketplace";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/for-you")({
-  head: () => ({ meta: [{ title: "For You | StorePromo" }] }),
-  component: ForYou,
+  beforeLoad: () => {
+    throw redirect({ to: "/promo", replace: true });
+  },
 });

@@ -104,7 +104,7 @@ export function ProductCheckout({
           id: crypto.randomUUID(),
           product: selected ? product.name + " · " + selected.name : product.name,
           shop: shop.name,
-          total: unitPrice * units,
+          total: (getProductOffer(product)?.price ?? product.price_cents) * units,
           quantity: units,
           method: fields.get("demo_payment"),
         });
@@ -161,6 +161,7 @@ export function ProductCheckout({
         type="button"
         className={canStart ? "sp-product-action sp-purchase-action w-full" : "sp-product-action w-full"}
         disabled={!canStart}
+        data-storepromo-auth=""
         aria-expanded={canStart && open}
         aria-controls={canStart ? panelId : undefined}
         aria-describedby={canStart ? undefined : panelId}
@@ -235,7 +236,12 @@ export function ProductCheckout({
             profile.isPending ? (
               <p role="status">Consultando cadastro…</p>
             ) : (
-              <Link to="/conta" className="sp-shop-link" onClick={rememberProduct}>
+              <Link
+                to="/conta"
+                search={{ cadastro: "endereco" }}
+                className="sp-shop-link"
+                onClick={rememberProduct}
+              >
                 Completar cadastro de teste
               </Link>
             )
@@ -249,7 +255,12 @@ export function ProductCheckout({
             </button>
           )}
           {(needsLogin || needsProfile) && (
-            <Link to="/conta" className="sp-shop-link" onClick={rememberProduct}>
+            <Link
+              to="/conta"
+              search={needsProfile ? { cadastro: "endereco" } : {}}
+              className="sp-shop-link"
+              onClick={rememberProduct}
+            >
               {needsProfile
                 ? "Complete seu cadastro para comprar"
                 : "Entre com Google para comprar"}

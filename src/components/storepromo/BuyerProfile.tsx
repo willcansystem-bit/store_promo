@@ -1,8 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { brazilianStates } from "@/lib/storepromo-address";
+import {
+  brazilianStates,
+  findAddressByCep,
+  type BuyerAddressFields,
+} from "@/lib/storepromo-address";
+import { BuyerCityField } from "./BuyerCityField";
 import {
   buyerProfileKey,
   buyerProfileNeedsMigration,
@@ -32,10 +37,16 @@ export function BuyerAddress({ profile }: { profile: BuyerProfileDetails }) {
   );
 }
 
-export function BuyerProfile({ buyerId }: { buyerId: string }) {
+export function BuyerProfile({
+  buyerId,
+  startAddressRegistration = false,
+}: {
+  buyerId: string;
+  startAddressRegistration?: boolean;
+}) {
   const cache = useQueryClient();
   const query = useBuyerProfile(buyerId);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<boolean>();
   const [example, setExample] = useState(false);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -69,7 +80,7 @@ export function BuyerProfile({ buyerId }: { buyerId: string }) {
     return (
       <p role="alert">
         {buyerProfileNeedsMigration(query.error)
-          ? "O cadastro do comprador será liberado após atualizar o Supabase."
+          ? "Sua conta está ativa. O formulário de nome e endereço está temporariamente indisponível."
           : "Não foi possível carregar seu cadastro."}{" "}
         <button type="button" onClick={() => void query.refetch()}>
           Tentar novamente
@@ -77,14 +88,20 @@ export function BuyerProfile({ buyerId }: { buyerId: string }) {
       </p>
     );
   }
+  const showForm = editing ?? (startAddressRegistration && !query.data);
+
   return (
     <section className="grid gap-2" aria-label="Cadastro do comprador">
-      <h2>{query.data ? "Dados do comprador" : "Complete seu cadastro"}</h2>
+      <h2>{query.data ? "Dados do comprador" : showForm ? "Complete seu cadastro" : "Endereço"}</h2>
       {saved && <p role="status">Cadastro salvo.</p>}
-      {query.data && !editing ? (
+      {!showForm ? (
         <>
-          <BuyerAddress profile={query.data} />
-          <CheckoutReturn />
+          {query.data && (
+            <>
+              <BuyerAddress profile={query.data} />
+              <CheckoutReturn />
+            </>
+          )}
           <button
             className="sp-outline w-fit"
             type="button"
@@ -93,12 +110,12 @@ export function BuyerProfile({ buyerId }: { buyerId: string }) {
               setSaved(false);
             }}
           >
-            Editar cadastro
+            {query.data ? "Editar cadastro" : "Adicionar endereço"}
           </button>
         </>
       ) : (
         <>
-          <p>Informe seu nome completo e endereço para usar nas compras.</p>
+          <p>Informe seu nome e endereço para as compras. Só o complemento é opcional.</p>
           {demo && !example && (
             <button
               type="button"
@@ -116,6 +133,18 @@ export function BuyerProfile({ buyerId }: { buyerId: string }) {
             onSubmit={save}
           />
           {error && <p role="alert">{error}</p>}
+          <button
+            className="sp-outline w-fit"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setEditing(false);
+              setExample(false);
+              setError("");
+            }}
+          >
+            Cancelar
+          </button>
         </>
       )}
     </section>
@@ -149,6 +178,78 @@ function ProfileForm({
   busy: boolean;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
+  const cepId = useId();
+  const [postalCode, setPostalCode] = useState(details?.postal_code ?? "");
+  const [cepEdited, setCepEdited] = useState(false);
+  const initialAddress: BuyerAddressFields = {
+    street: details?.street ?? "",
+    neighborhood: details?.neighborhood ?? "",
+    city: details?.city ?? "",
+    state: details?.state ?? "",
+  };
+  const [address, setAddress] = useState(initialAddress);
+  const lastLookup = useRef<BuyerAddressFields | null>(details ? initialAddress : null);
+  const editedFields = useRef(new Set<keyof BuyerAddressFields>());
+  const lookupEnabled = cepEdited && postalCode.length === 8;
+  const lookup = useQuery({
+    queryKey: ["storepromo", "address-by-cep", postalCode],
+    queryFn: ({ signal }) => findAddressByCep(postalCode, signal),
+    enabled: lookupEnabled,
+    staleTime: 24 * 60 * 60 * 1000,
+    retry: false,
+  });
+
+  useEffect(() => {
+    const found = lookup.data;
+    if (!lookupEnabled || !found) return;
+    lastLookup.current = found;
+    const edited = new Set(editedFields.current);
+    setAddress((current) => {
+      const next = { ...current };
+      for (const field of Object.keys(found) as (keyof BuyerAddressFields)[]) {
+        if (!edited.has(field) && found[field]) next[field] = found[field];
+      }
+      return next;
+    });
+  }, [lookupEnabled, lookup.data]);
+
+  function changeCep(value: string) {
+    const digits = value.replace(/\D/g, "").slice(0, 8);
+    if (digits === postalCode) return;
+    const previous = lastLookup.current;
+    if (previous) {
+      const unchanged = (Object.keys(previous) as (keyof BuyerAddressFields)[]).filter(
+        (field) => !editedFields.current.has(field),
+      );
+      setAddress((current) => {
+        const next = { ...current };
+        for (const field of unchanged) {
+          if (next[field] === previous[field]) next[field] = "";
+        }
+        return next;
+      });
+      lastLookup.current = null;
+    }
+    editedFields.current.clear();
+    setPostalCode(digits);
+    setCepEdited(true);
+  }
+
+  function changeAddress(field: keyof BuyerAddressFields, value: string) {
+    editedFields.current.add(field);
+    setAddress((current) => ({ ...current, [field]: value }));
+  }
+
+  const lookupNote = !lookupEnabled
+    ? ""
+    : lookup.isPending
+      ? "Buscando endereço…"
+      : lookup.isError
+        ? "Não foi possível consultar o CEP. Você pode preencher o endereço manualmente."
+        : lookup.data === null
+          ? "CEP não encontrado. Preencha o endereço manualmente."
+          : "";
+
   return (
     <form className="sp-form" onSubmit={onSubmit}>
       <label>
@@ -171,17 +272,25 @@ function ProfileForm({
           pattern="[0-9]{5}-?[0-9]{3}"
           title="Informe oito dígitos, com hífen opcional"
           maxLength={9}
-          defaultValue={details ? showPostalCode(details.postal_code) : ""}
+          aria-describedby={lookupNote ? cepId : undefined}
+          value={postalCode.length > 5 ? showPostalCode(postalCode) : postalCode}
+          onChange={(event) => changeCep(event.currentTarget.value)}
           required
         />
       </label>
+      {lookupNote && (
+        <p id={cepId} className="sp-demo" role="status">
+          {lookupNote}
+        </p>
+      )}
       <label>
         Rua ou avenida
         <input
           name="street"
           autoComplete={demo ? "off" : "address-line1"}
           maxLength={140}
-          defaultValue={details?.street}
+          value={address.street}
+          onChange={(event) => changeAddress("street", event.currentTarget.value)}
           required
         />
       </label>
@@ -200,24 +309,30 @@ function ProfileForm({
       </label>
       <label>
         Bairro
-        <input name="neighborhood" maxLength={100} defaultValue={details?.neighborhood} required />
-      </label>
-      <label>
-        Cidade
         <input
-          name="city"
-          autoComplete={demo ? "off" : "address-level2"}
+          name="neighborhood"
           maxLength={100}
-          defaultValue={details?.city}
+          value={address.neighborhood}
+          onChange={(event) => changeAddress("neighborhood", event.currentTarget.value)}
           required
         />
       </label>
+      <BuyerCityField
+        city={address.city}
+        autoComplete={demo ? "off" : "address-level2"}
+        onChange={(value) => changeAddress("city", value)}
+        onSelect={({ name, state }) => {
+          changeAddress("city", name);
+          changeAddress("state", state);
+        }}
+      />
       <label>
         Estado (UF)
         <select
           name="state"
           autoComplete={demo ? "off" : "address-level1"}
-          defaultValue={details?.state ?? ""}
+          value={address.state}
+          onChange={(event) => changeAddress("state", event.currentTarget.value)}
           required
         >
           <option value="">Selecione a UF</option>

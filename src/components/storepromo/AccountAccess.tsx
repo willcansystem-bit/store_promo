@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { User } from "@supabase/supabase-js";
 import { LoaderCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,9 +12,42 @@ type SessionState =
 const callbackError =
   "A entrada com Google foi cancelada ou não pôde ser concluída. Tente novamente.";
 
-export function useMarketSession() {
+const demoSessionKey = "storepromo:demo-signed-out";
+let demoSignedOut = false;
+const demoSessionListeners = new Set<() => void>();
+
+function isDemoSignedOut() {
+  try {
+    return sessionStorage.getItem(demoSessionKey) === "true";
+  } catch {
+    return demoSignedOut;
+  }
+}
+
+export function setDemoSignedOut(signedOut: boolean) {
+  demoSignedOut = signedOut;
+  try {
+    if (signedOut) sessionStorage.setItem(demoSessionKey, "true");
+    else sessionStorage.removeItem(demoSessionKey);
+  } catch {
+    // Keep the current state in memory when browser storage is unavailable.
+  }
+  demoSessionListeners.forEach((listener) => listener());
+}
+
+function subscribeToDemoSession(listener: () => void) {
+  demoSessionListeners.add(listener);
+  return () => { demoSessionListeners.delete(listener); };
+}
+
+export function useDemoSignedOut() {
+  return useSyncExternalStore(subscribeToDemoSession, isDemoSignedOut, () => false);
+}
+
+export function useMarketSession({ enabled = true, handleCallback = true } = {}) {
   const [state, setState] = useState<SessionState>({ status: "loading" });
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     let unsubscribe: (() => void) | undefined;
     try {
@@ -33,7 +66,7 @@ export function useMarketSession() {
             if (!active) return;
             const loginFailed =
               event === "INITIAL_SESSION" && !session && (hasCallback || Boolean(error));
-            if (loginFailed && hasCallback) {
+            if (handleCallback && loginFailed && hasCallback) {
               const cleaned = new URL(window.location.href);
               for (const key of ["code", "error", "error_code", "error_description"]) {
                 cleaned.searchParams.delete(key);
@@ -55,7 +88,7 @@ export function useMarketSession() {
       active = false;
       unsubscribe?.();
     };
-  }, []);
+  }, [enabled, handleCallback]);
   return state;
 }
 
@@ -65,7 +98,7 @@ export function GoogleAccess({
   loginFailed = false,
 }: {
   path: AccessPath;
-  description: string;
+  description?: string;
   loginFailed?: boolean;
 }) {
   const launching = useRef(false);
@@ -100,7 +133,7 @@ export function GoogleAccess({
   const notice = message ?? (loginFailed ? callbackError : "");
   return (
     <div className="sp-form">
-      <p>{description}</p>
+      {description && <p>{description}</p>}
       <Button
         type="button"
         variant="outline"
@@ -126,6 +159,7 @@ export function SignOutButton() {
     try {
       const { error } = await storepromoClient().auth.signOut({ scope: "local" });
       if (error) throw error;
+      window.location.replace("/");
     } catch {
       setFailed(true);
     } finally {

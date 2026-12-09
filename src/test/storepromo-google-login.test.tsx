@@ -1,11 +1,16 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { User } from "@supabase/supabase-js";
+import { MarketAccessGate } from "@/components/storepromo/MarketAccessGate";
 import { AdminPanel } from "@/components/storepromo/AdminPanel";
 import { BuyerAccount } from "@/components/storepromo/BuyerAccount";
 import { Seller } from "@/components/storepromo/Seller";
 
 const auth = vi.hoisted(() => ({
   initialize: vi.fn(),
+  initialUser: vi.fn<() => User | null>(),
+  sessionLoaded: vi.fn(),
+  navigate: vi.fn(),
   providerEnabled: vi.fn(),
   signInWithOAuth: vi.fn(),
 }));
@@ -18,8 +23,12 @@ vi.mock("@/lib/storepromo", async (importOriginal) => ({
     auth: {
       initialize: auth.initialize,
       signInWithOAuth: auth.signInWithOAuth,
-      onAuthStateChange: (callback: (event: "INITIAL_SESSION", session: null) => void) => {
-        const event = setTimeout(() => callback("INITIAL_SESSION", null), 0);
+      onAuthStateChange: (callback: (event: "INITIAL_SESSION", session: { user: User } | null) => void) => {
+        const event = setTimeout(() => {
+          const user = auth.initialUser();
+          callback("INITIAL_SESSION", user ? { user } : null);
+          auth.sessionLoaded();
+        }, 0);
         return { data: { subscription: { unsubscribe: () => clearTimeout(event) } } };
       },
     },
@@ -28,6 +37,7 @@ vi.mock("@/lib/storepromo", async (importOriginal) => ({
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => auth.navigate,
   Link: ({ children, to }: { children: React.ReactNode; to: string }) => (
     <a href={to}>{children}</a>
   ),
@@ -36,6 +46,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 beforeEach(() => {
   vi.resetAllMocks();
   auth.initialize.mockResolvedValue({ error: null });
+  auth.initialUser.mockReturnValue(null);
   auth.providerEnabled.mockResolvedValue(true);
   auth.signInWithOAuth.mockResolvedValue({
     data: { url: "https://example.test/oauth" },
@@ -46,6 +57,42 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   window.history.replaceState(window.history.state, "", "/");
+});
+
+describe("Acesso às telas do StorePromo", () => {
+  it("permite a navegação pública e abre o pop-up apenas para ações do visitante que exigem login", async () => {
+    const interact = vi.fn();
+    const browse = vi.fn();
+    render(
+      <MarketAccessGate pathname="/promo">
+        <button onClick={browse}>Ver ofertas</button>
+        <button data-storepromo-auth="" onClick={interact}>Curtir</button>
+      </MarketAccessGate>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Ver ofertas" }));
+    expect(browse).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Curtir" }));
+    expect(await screen.findByRole("dialog", { name: "Entre no StorePromo" })).toBeVisible();
+    expect(interact).not.toHaveBeenCalled();
+    expect(auth.navigate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Continuar navegando" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("permite a interação quando existe uma sessão", async () => {
+    auth.initialUser.mockReturnValue({
+      id: "buyer", app_metadata: {}, user_metadata: {}, aud: "authenticated", created_at: "",
+    });
+    const interact = vi.fn();
+    render(<MarketAccessGate pathname="/lojas"><button data-storepromo-auth="" onClick={interact}>Ver produto</button></MarketAccessGate>);
+
+    await waitFor(() => expect(auth.sessionLoaded).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Ver produto" }));
+    expect(interact).toHaveBeenCalledOnce();
+    expect(auth.navigate).not.toHaveBeenCalled();
+  });
 });
 
 describe("Entrada Google no StorePromo", () => {

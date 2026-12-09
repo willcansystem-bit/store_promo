@@ -27,6 +27,7 @@ vi.mock("@/components/storepromo/AccountAccess", () => ({
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => mocked.navigate,
   Navigate: (props: unknown) => {
     mocked.navigate(props);
     return null;
@@ -92,12 +93,15 @@ describe("Painel administrativo do StorePromo", () => {
     },
   );
 
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
 
   it.each(["owner", "operations", "analyst"])(
     "abre a administração automaticamente para a função %s",
     async (role) => {
-      mocked.rpc.mockResolvedValue({ data: role, error: null });
+      mocked.rpc.mockImplementation(async (name: string) => ({ data: name === "storepromo_admin_role" ? role : [], error: null }));
       mount(<BuyerAccount />);
       await waitFor(() =>
         expect(mocked.navigate).toHaveBeenCalledWith({ to: "/admin", replace: true }),
@@ -127,11 +131,29 @@ describe("Painel administrativo do StorePromo", () => {
     },
   );
 
-  it("pede nome e endereço após o Google e grava o cadastro do comprador", async () => {
+  it("mantém a conta ativa quando o formulário de dados do comprador está indisponível", async () => {
     mocked.rpc.mockResolvedValue({ data: null, error: null });
+    mocked.from.mockReturnValue({
+      select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: { code: "PGRST205" } }) }) }),
+    });
+    mount(<BuyerAccount />);
+    expect(await screen.findByText(/Sua conta está ativa/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Favoritos" })).toBeVisible();
+    expect(mocked.navigate).not.toHaveBeenCalled();
+  });
+
+  it("abre o formulário ao pedir endereço e salva sem aguardar a consulta de acesso administrativo", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ erro: true })));
+    mocked.rpc.mockImplementation((name: string) => name === "storepromo_admin_role"
+      ? new Promise(() => undefined)
+      : Promise.resolve({ data: null, error: null }));
     mocked.upsert.mockImplementation((details) => ({ select: () => single(details) }));
     mount(<BuyerAccount />);
-    await screen.findByRole("heading", { name: "Complete seu cadastro" });
+    const addAddress = await screen.findByRole("button", { name: "Adicionar endereço" });
+    expect(screen.queryByLabelText("Nome completo")).toBeNull();
+    expect(screen.getByRole("link", { name: "Favoritos" })).toBeVisible();
+    fireEvent.click(addAddress);
+    expect(screen.getByRole("heading", { name: "Complete seu cadastro" })).toBeVisible();
     for (const [label, value] of [
       ["Nome completo", "Pessoa de Exemplo"], ["CEP", "25620-001"],
       ["Rua ou avenida", "Rua de Exemplo"], ["Número", "120"],
@@ -147,6 +169,40 @@ describe("Painel administrativo do StorePromo", () => {
       street: "Rua de Exemplo", street_number: "120", address_complement: null,
       neighborhood: "Centro", city: "Petrópolis", state: "RJ",
     }, { onConflict: "user_id" });
+  });
+
+  it("mostra o endereço salvo e abre os campos somente para editar", async () => {
+    mocked.rpc.mockResolvedValue({ data: null, error: null });
+    mocked.from.mockReturnValue({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({
+            data: {
+              full_name: "Pessoa de Exemplo",
+              postal_code: "25620000",
+              street: "Rua do Imperador",
+              street_number: "120",
+              address_complement: null,
+              neighborhood: "Centro",
+              city: "Petrópolis",
+              state: "RJ",
+            },
+            error: null,
+          }),
+        }),
+      }),
+    });
+    mount(<BuyerAccount startAddressRegistration />);
+    expect(await screen.findByText("Rua do Imperador, 120")).toBeVisible();
+    expect(screen.queryByLabelText("Nome completo")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Adicionar endereço" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Editar cadastro" }));
+    expect(screen.getByLabelText("Nome completo")).toHaveValue("Pessoa de Exemplo");
+    expect(screen.getByLabelText("CEP")).toHaveValue("25620-000");
+    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByLabelText("Nome completo")).toBeNull();
+    expect(screen.getByText("Rua do Imperador, 120")).toBeVisible();
   });
 
   it("exibe a ativação pendente no painel e mantém os controles protegidos", async () => {

@@ -1,15 +1,16 @@
 import { resetDemoStores } from "@/lib/storepromo-demo";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminPanel } from "@/components/storepromo/AdminPanel";
 import { BuyerAccount } from "@/components/storepromo/BuyerAccount";
 import { StoreLocationFields } from "@/components/storepromo/StoreLocationFields";
 import { Seller } from "@/components/storepromo/Seller";
-import { Marketplace, StoreDirectory } from "@/components/storepromo/Marketplace";
+import { FavoriteProducts, Marketplace, Promo, StoreDirectory } from "@/components/storepromo/Marketplace";
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => vi.fn(),
   Link: ({
     to,
     params,
@@ -37,6 +38,8 @@ vi.mock("@tanstack/react-router", async (importOriginal) => ({
 beforeEach(() => {
   resetDemoStores();
   sessionStorage.clear();
+  localStorage.removeItem("storepromo:demo-store-favorites");
+  localStorage.removeItem("storepromo:demo-product-favorites");
 });
 
 function openMarketplace(storeSlug?: string) {
@@ -77,8 +80,18 @@ describe("Vitrine do StorePromo", () => {
 
   it("combina busca sem acentos com a modalidade e oferece o link da loja", () => {
     openMarketplace();
+    const invite = screen.getByRole("link", { name: "Tem uma loja? Venda no StorePromo" });
+    expect(invite).toHaveAttribute("href", "/vender");
+    expect(screen.getByRole("main").firstElementChild).toBe(invite);
     expect(screen.getAllByRole("article")).toHaveLength(3);
+    const filters = screen.getByRole("button", { name: "Filtros" });
+    expect(filters).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Entrega" })).not.toBeInTheDocument();
+    fireEvent.click(filters);
     fireEvent.click(screen.getByRole("button", { name: "Entrega" }));
+    fireEvent.click(filters);
+    expect(filters).toHaveAccessibleName("Filtros ativos");
+    expect(filters).toHaveAttribute("aria-expanded", "false");
     expect(screen.getAllByRole("article")).toHaveLength(2);
     const search = screen.getByRole("searchbox");
     fireEvent.change(search, { target: { value: "cafe" } });
@@ -94,6 +107,7 @@ describe("Vitrine do StorePromo", () => {
 
   it("combina categorias com ofertas e identifica produtos esgotados", () => {
     openMarketplace();
+    fireEvent.click(screen.getByRole("button", { name: "Filtros" }));
     const allOffers = screen.getByRole("button", { name: "Só ofertas" });
     const soldOut = screen.getByRole("heading", { name: "Arranjo da Estação" }).closest("article");
     expect(soldOut).toHaveTextContent("Arranjo da Estação");
@@ -166,8 +180,11 @@ it("oferece navegação de app e lista lojas encontradas pelo bairro", () => {
     </QueryClientProvider>,
   );
   const dock = within(screen.getByRole("navigation", { name: "Navegação inferior" }));
-  expect(dock.getByRole("link", { name: "Início" })).toHaveAttribute("href", "/");
-  expect(dock.getByRole("link", { name: "Lojas" })).toHaveAttribute("href", "/lojas");
+  expect(dock.getAllByRole("link").map((link) => link.textContent)).toEqual([
+    "Promo", "Lojas Locais", "Conta",
+  ]);
+  expect(dock.getByRole("link", { name: "Promo" })).toHaveAttribute("href", "/promo");
+  expect(dock.getByRole("link", { name: "Lojas Locais" })).toHaveAttribute("href", "/");
   expect(dock.getByRole("link", { name: "Conta" })).toHaveAttribute("href", "/conta");
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "vila nova" } });
   const card = screen.getByRole("article");
@@ -176,6 +193,75 @@ it("oferece navegação de app e lista lojas encontradas pelo bairro", () => {
     "href",
     "/lojas/casa-de-barro",
   );
+});
+
+it("salva e remove uma loja na página de favoritas", async () => {
+  const client = new QueryClient();
+  const directory = render(<StoreDirectory />, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  const favorite = await screen.findByRole("button", { name: "Favoritar Casa de Barro" });
+  await waitFor(() => expect(favorite).toBeEnabled());
+  fireEvent.click(favorite);
+  await waitFor(() => expect(favorite).toHaveAttribute("aria-pressed", "true"));
+  expect(localStorage.getItem("storepromo:demo-store-favorites")).not.toBeNull();
+
+  directory.rerender(<StoreDirectory favoritesOnly />);
+  expect(screen.getByRole("heading", { name: "Favoritos" })).toBeVisible();
+  const collections = within(screen.getByRole("navigation", { name: "Coleções de favoritos" }));
+  expect(collections.getByRole("link", { name: "Produtos favoritos" })).toHaveAttribute("href", "/produtos-favoritos");
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(screen.getByRole("link", { name: "Casa de Barro" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Favoritar Casa de Barro" }));
+  expect(await screen.findByText("Você ainda não tem lojas favoritas.")).toBeVisible();
+});
+
+it("salva produtos na vitrine e permite removê-los da página de favoritos", async () => {
+  const client = new QueryClient();
+  const page = render(<Marketplace />, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  expect(screen.getByRole("link", { name: "Favoritos" })).toHaveAttribute("href", "/produtos-favoritos");
+  const favorite = await screen.findByRole("button", { name: "Favoritar Café Especial 250 g" });
+  await waitFor(() => expect(favorite).toBeEnabled());
+  fireEvent.click(favorite);
+  await waitFor(() => expect(favorite).toHaveAttribute("aria-pressed", "true"));
+  expect(localStorage.getItem("storepromo:demo-product-favorites")).not.toBeNull();
+  expect(localStorage.getItem("storepromo:demo-store-favorites")).toBeNull();
+
+  page.rerender(<FavoriteProducts />);
+  expect(screen.getByRole("heading", { name: "Favoritos" })).toBeVisible();
+  const collections = within(screen.getByRole("navigation", { name: "Coleções de favoritos" }));
+  expect(collections.getByRole("link", { name: "Lojas favoritas" })).toHaveAttribute("href", "/lojas-favoritas");
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(screen.getByRole("heading", { name: "Café Especial 250 g" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Favoritar Café Especial 250 g" }));
+  expect(await screen.findByText("Você ainda não tem produtos favoritos.")).toBeVisible();
+});
+
+it("conta curtidas na Promo e salva o produto separadamente pela bandeirinha", async () => {
+  const client = new QueryClient();
+  const page = render(<Promo />, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  const card = await screen.findByRole("article", { name: "Café Especial 250 g" });
+  const like = within(card).getByRole("button", { name: "Curtir" });
+  const bookmark = within(card).getByRole("button", { name: "Favoritar Café Especial 250 g" });
+
+  expect(like).toHaveAccessibleDescription("0 curtidas");
+  fireEvent.click(like);
+  expect(like).toHaveAccessibleDescription("1 curtida");
+  expect(bookmark).toHaveAttribute("aria-pressed", "false");
+  await waitFor(() => expect(bookmark).toBeEnabled());
+  fireEvent.click(bookmark);
+  await waitFor(() => expect(bookmark).toHaveAttribute("aria-pressed", "true"));
+  expect(bookmark.querySelector("svg")).toHaveClass("lucide-bookmark");
+  fireEvent.click(like);
+  expect(like).toHaveAccessibleDescription("0 curtidas");
+  expect(bookmark).toHaveAttribute("aria-pressed", "true");
+
+  page.rerender(<FavoriteProducts />);
+  expect(screen.getByRole("heading", { name: "Café Especial 250 g" })).toBeVisible();
 });
 
 it("inclui o endereço no cadastro somente com publicação ativa", () => {
@@ -220,6 +306,8 @@ it("apresenta navegações distintas para comprador, loja e administração", ()
     wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
   });
   expect(screen.getByRole("heading", { name: "Minha conta" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Sair" }));
+  expect(sessionStorage.getItem("storepromo:demo-signed-out")).toBe("true");
   expect(screen.getByRole("link", { name: "Abrir área do lojista" })).toHaveAttribute(
     "href",
     "/vender",
@@ -291,7 +379,7 @@ it("salva um cadastro fictício e reutiliza o endereço até registrar o pedido 
   const complete = await screen.findByRole("link", { name: "Completar cadastro de teste" });
   expect(screen.queryByRole("button", { name: "Confirmar compra de teste" })).toBeNull();
   fireEvent.click(complete);
-  page.rerender(<BuyerAccount />);
+  page.rerender(<BuyerAccount startAddressRegistration />);
   fireEvent.click(await screen.findByRole("button", { name: "Usar dados de exemplo" }));
   expect(screen.getByLabelText("Nome completo")).toHaveValue("Marina de Exemplo");
   expect(screen.getByLabelText("CEP")).toHaveValue("25620-001");

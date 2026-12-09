@@ -1,20 +1,30 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { Heart, MessageCircle, Share2 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+
+const countFormat = new Intl.NumberFormat("pt-BR");
 
 type Interactions = { liked: boolean; comments: string[] };
 const emptyInteractions: Interactions = { liked: false, comments: [] };
 
-export function ReelActions({ productId, title, productPath }: {
+export function ReelActions({
+  productId, title, productPath, favorite, remoteLike,
+}: {
   productId: string;
   title: string;
   productPath: string;
+  favorite?: ReactNode;
+  remoteLike?: { liked: boolean; count: number | undefined; disabled: boolean; failed: boolean; toggle: (liked: boolean) => void } | undefined;
 }) {
   const key = `storepromo:reel:${productId}`;
   const [interactions, setInteractions] = useState(emptyInteractions);
   const [draft, setDraft] = useState("");
   const [shareLink, setShareLink] = useState("");
   const [feedback, setFeedback] = useState("");
+  const countId = useId();
+  const liked = remoteLike ? remoteLike.liked : interactions.liked;
+  const count = remoteLike ? remoteLike.count : Number(interactions.liked);
+  const formattedCount = count === undefined ? null : countFormat.format(count);
 
   useEffect(() => {
     try {
@@ -65,13 +75,30 @@ export function ReelActions({ productId, title, productPath }: {
 
   return (
     <div className="sp-reel-actions" role="group" aria-label="Interações do produto">
-      <button type="button" aria-label="Curtir" aria-pressed={interactions.liked}
-        onClick={() => save({ ...interactions, liked: !interactions.liked })}>
+      <button
+        type="button"
+        aria-label="Curtir"
+        aria-describedby={countId}
+        aria-pressed={liked}
+        data-storepromo-auth=""
+        disabled={remoteLike?.disabled}
+        onClick={() => {
+          if (remoteLike) remoteLike.toggle(!liked);
+          else save({ ...interactions, liked: !liked });
+        }}
+      >
         <Heart size={18} strokeWidth={1.65} aria-hidden />
+        <span id={countId} className="sp-reel-like-count">
+          <span aria-hidden="true">{formattedCount ?? "—"}</span>
+          <span className="sr-only">
+            {formattedCount === null ? "Contagem indisponível" : formattedCount + (count === 1 ? " curtida" : " curtidas")}
+          </span>
+        </span>
       </button>
+
       <Dialog>
         <DialogTrigger asChild>
-          <button type="button" aria-label="Comentários">
+          <button type="button" aria-label="Comentários" data-storepromo-auth="">
             <MessageCircle size={18} strokeWidth={1.65} aria-hidden />
             {interactions.comments.length > 0 && <span>{interactions.comments.length}</span>}
           </button>
@@ -96,7 +123,10 @@ export function ReelActions({ productId, title, productPath }: {
       <button type="button" aria-label="Compartilhar" onClick={() => void share()}>
         <Share2 size={18} strokeWidth={1.65} aria-hidden />
       </button>
-      <span className="sp-reel-feedback" role="status">{feedback}</span>
+      {favorite}
+      <span className="sp-reel-feedback" role="status">
+        {remoteLike?.failed ? "Não foi possível atualizar a curtida." : feedback}
+      </span>
       <Dialog open={Boolean(shareLink)} onOpenChange={(open) => { if (!open) setShareLink(""); }}>
         <DialogContent className="sp-reel-dialog">
           <DialogTitle>Compartilhar produto</DialogTitle>

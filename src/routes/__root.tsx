@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import marketCss from "../components/storepromo/market.css?url";
+import { MarketAccessGate } from "@/components/storepromo/MarketAccessGate";
 import { supabaseConfigured } from "@/lib/supabase";
 import { AuthProvider } from "@/hooks/useAuth";
 import { AppShell } from "@/components/giro/AppShell";
@@ -142,16 +143,21 @@ function RootComponent() {
   });
   if (
     pathname === "/" ||
+    pathname === "/promo" ||
     pathname === "/for-you" ||
     pathname === "/vender" ||
     pathname === "/conta" ||
     pathname === "/admin" ||
     pathname === "/lojas" ||
+    pathname === "/lojas-favoritas" ||
+    pathname === "/produtos-favoritos" ||
     pathname.startsWith("/lojas/")
   ) {
     return (
       <QueryClientProvider client={queryClient}>
-        <Outlet />
+        <MarketAccessGate pathname={pathname}>
+          <Outlet />
+        </MarketAccessGate>
       </QueryClientProvider>
     );
   }

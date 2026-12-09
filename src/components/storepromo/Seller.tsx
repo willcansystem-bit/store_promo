@@ -6,6 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import { DemoSeller } from "./DemoProfiles";
 import { ProductManager } from "./ProductManager";
 import { MarketFrame } from "./MarketFrame";
+import { StoreProfilePhoto } from "./StoreProfilePhoto";
 import { StoreLocationFields } from "./StoreLocationFields";
 import { demo, readSellerProfile, searchKey, storepromoClient } from "@/lib/storepromo";
 import { GoogleAccess, SignOutButton, useMarketSession } from "./AccountAccess";
@@ -157,6 +158,21 @@ function SellerProfile({ userId }: { userId: string }) {
           Ver perfil público da loja
         </Link>
       )}
+      {store && (profile.data?.photoAvailable ? (
+        <StoreProfilePhoto
+          key={store.id}
+          store={store}
+          onStale={() => void profile.refetch()}
+          onSaved={(avatar_path, avatar_url) => {
+            cache.setQueryData<Awaited<ReturnType<typeof readSellerProfile>>>(profileKey, (current) =>
+              current?.store ? { ...current, store: { ...current.store, avatar_path, avatar_url } } : current,
+            );
+            void cache.invalidateQueries({ queryKey: ["storepromo", "catalog"] });
+          }}
+        />
+      ) : (
+        <p className="sp-demo">A foto do perfil depende da atualização do Supabase.</p>
+      ))}
       <form className="sp-form" onSubmit={saveStore}>
         <label>
           Nome da loja
@@ -199,7 +215,7 @@ function SellerProfile({ userId }: { userId: string }) {
           {message}
         </p>
       )}
-      {store && <ProductManager storeId={store.id} />}
+      {store && <ProductManager storeId={store.id} storeStatus={store.status} />}
     </>
   );
 }

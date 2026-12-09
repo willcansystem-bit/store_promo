@@ -1,14 +1,13 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { Home, Moon, Shield, Sparkles, Store, Sun, UserRound } from "lucide-react";
+import { Home, Moon, Shield, Store, Tag, Sun, UserRound } from "lucide-react";
 
 const buyerHome = { to: "/", label: "Vitrine", icon: Home } as const;
 
 const navigation = {
   buyer: [
-    { ...buyerHome, label: "Início" },
-    { to: "/for-you", label: "For You", icon: Sparkles },
-    { to: "/lojas", label: "Lojas", icon: Store },
+    { to: "/promo", label: "Promo", icon: Tag },
+    { ...buyerHome, label: "Lojas Locais" },
     { to: "/conta", label: "Conta", icon: UserRound },
   ],
   seller: [{ to: "/vender", label: "Minha loja", icon: Store }, buyerHome],
@@ -32,7 +31,8 @@ export function MarketFrame({
   children,
   area = "buyer",
   immersive = false,
-}: { children: ReactNode; area?: Area; immersive?: boolean }) {
+  inStoreSection = false,
+}: { children: ReactNode; area?: Area; immersive?: boolean; inStoreSection?: boolean }) {
   return (
     <div className={immersive ? "sp-market sp-market-immersive" : "sp-market"}>
       <div className="sp-surface">
@@ -60,19 +60,23 @@ export function MarketFrame({
         </header>}
         {children}
       </div>
-      <nav aria-label="Navegação inferior" className="sp-dock" data-area={area}>
-        {navigation[area].map(({ to, label, icon: Icon }) => (
-          <Link
-            key={to}
-            to={to}
-            activeOptions={{ exact: to !== "/lojas", includeSearch: false }}
-            className="sp-dock-link"
-          >
-            <Icon size={18} strokeWidth={1.65} aria-hidden="true" />
-            {label}
-          </Link>
-        ))}
-      </nav>
+      <div className={area === "buyer" && !immersive ? "sp-dock-footer" : undefined}>
+        <nav aria-label="Navegação inferior" className="sp-dock" data-area={area}>
+          {navigation[area].map(({ to, label, icon: Icon }) => (
+            <Link
+              key={to}
+              to={to}
+              activeOptions={{ exact: true, includeSearch: false }}
+              aria-current={to === "/" && inStoreSection ? "true" : undefined}
+              className="sp-dock-link"
+              data-storepromo-auth={to === "/conta" ? "" : undefined}
+            >
+              <Icon size={18} strokeWidth={1.65} aria-hidden="true" />
+              {label}
+            </Link>
+          ))}
+        </nav>
+      </div>
     </div>
   );
 }

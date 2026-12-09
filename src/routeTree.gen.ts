@@ -21,11 +21,14 @@ import { Route as EntrarRouteImport } from './routes/entrar'
 import { Route as ForYouRouteImport } from './routes/for-you'
 import { Route as FuncoesRouteImport } from './routes/funcoes'
 import { Route as GiroRouteImport } from './routes/giro'
+import { Route as LojasFavoritasRouteImport } from './routes/lojas-favoritas'
 import { Route as MetricasRouteImport } from './routes/metricas'
 import { Route as NotificacoesRouteImport } from './routes/notificacoes'
 import { Route as NovaPostagemRouteImport } from './routes/nova-postagem'
 import { Route as OcorrenciasRouteImport } from './routes/ocorrencias'
 import { Route as PerfilRouteImport } from './routes/perfil'
+import { Route as ProdutosFavoritosRouteImport } from './routes/produtos-favoritos'
+import { Route as PromoRouteImport } from './routes/promo'
 import { Route as SalvosRouteImport } from './routes/salvos'
 import { Route as VenderRouteImport } from './routes/vender'
 import { Route as CanalSlugRouteImport } from './routes/canal.$slug'
@@ -94,6 +97,11 @@ const GiroRoute = GiroRouteImport.update({
   path: '/giro',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LojasFavoritasRoute = LojasFavoritasRouteImport.update({
+  id: '/lojas-favoritas',
+  path: '/lojas-favoritas',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MetricasRoute = MetricasRouteImport.update({
   id: '/metricas',
   path: '/metricas',
@@ -117,6 +125,16 @@ const OcorrenciasRoute = OcorrenciasRouteImport.update({
 const PerfilRoute = PerfilRouteImport.update({
   id: '/perfil',
   path: '/perfil',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProdutosFavoritosRoute = ProdutosFavoritosRouteImport.update({
+  id: '/produtos-favoritos',
+  path: '/produtos-favoritos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PromoRoute = PromoRouteImport.update({
+  id: '/promo',
+  path: '/promo',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SalvosRoute = SalvosRouteImport.update({
@@ -168,11 +186,14 @@ export interface FileRoutesByFullPath {
   '/for-you': typeof ForYouRoute
   '/funcoes': typeof FuncoesRoute
   '/giro': typeof GiroRoute
+  '/lojas-favoritas': typeof LojasFavoritasRoute
   '/metricas': typeof MetricasRoute
   '/notificacoes': typeof NotificacoesRoute
   '/nova-postagem': typeof NovaPostagemRoute
   '/ocorrencias': typeof OcorrenciasRoute
   '/perfil': typeof PerfilRoute
+  '/produtos-favoritos': typeof ProdutosFavoritosRoute
+  '/promo': typeof PromoRoute
   '/salvos': typeof SalvosRoute
   '/vender': typeof VenderRoute
   '/canal/$slug': typeof CanalSlugRoute
@@ -194,11 +215,14 @@ export interface FileRoutesByTo {
   '/for-you': typeof ForYouRoute
   '/funcoes': typeof FuncoesRoute
   '/giro': typeof GiroRoute
+  '/lojas-favoritas': typeof LojasFavoritasRoute
   '/metricas': typeof MetricasRoute
   '/notificacoes': typeof NotificacoesRoute
   '/nova-postagem': typeof NovaPostagemRoute
   '/ocorrencias': typeof OcorrenciasRoute
   '/perfil': typeof PerfilRoute
+  '/produtos-favoritos': typeof ProdutosFavoritosRoute
+  '/promo': typeof PromoRoute
   '/salvos': typeof SalvosRoute
   '/vender': typeof VenderRoute
   '/canal/$slug': typeof CanalSlugRoute
@@ -221,11 +245,14 @@ export interface FileRoutesById {
   '/for-you': typeof ForYouRoute
   '/funcoes': typeof FuncoesRoute
   '/giro': typeof GiroRoute
+  '/lojas-favoritas': typeof LojasFavoritasRoute
   '/metricas': typeof MetricasRoute
   '/notificacoes': typeof NotificacoesRoute
   '/nova-postagem': typeof NovaPostagemRoute
   '/ocorrencias': typeof OcorrenciasRoute
   '/perfil': typeof PerfilRoute
+  '/produtos-favoritos': typeof ProdutosFavoritosRoute
+  '/promo': typeof PromoRoute
   '/salvos': typeof SalvosRoute
   '/vender': typeof VenderRoute
   '/canal/$slug': typeof CanalSlugRoute
@@ -249,11 +276,14 @@ export interface FileRouteTypes {
     | '/for-you'
     | '/funcoes'
     | '/giro'
+    | '/lojas-favoritas'
     | '/metricas'
     | '/notificacoes'
     | '/nova-postagem'
     | '/ocorrencias'
     | '/perfil'
+    | '/produtos-favoritos'
+    | '/promo'
     | '/salvos'
     | '/vender'
     | '/canal/$slug'
@@ -275,11 +305,14 @@ export interface FileRouteTypes {
     | '/for-you'
     | '/funcoes'
     | '/giro'
+    | '/lojas-favoritas'
     | '/metricas'
     | '/notificacoes'
     | '/nova-postagem'
     | '/ocorrencias'
     | '/perfil'
+    | '/produtos-favoritos'
+    | '/promo'
     | '/salvos'
     | '/vender'
     | '/canal/$slug'
@@ -301,11 +334,14 @@ export interface FileRouteTypes {
     | '/for-you'
     | '/funcoes'
     | '/giro'
+    | '/lojas-favoritas'
     | '/metricas'
     | '/notificacoes'
     | '/nova-postagem'
     | '/ocorrencias'
     | '/perfil'
+    | '/produtos-favoritos'
+    | '/promo'
     | '/salvos'
     | '/vender'
     | '/canal/$slug'
@@ -328,11 +364,14 @@ export interface RootRouteChildren {
   ForYouRoute: typeof ForYouRoute
   FuncoesRoute: typeof FuncoesRoute
   GiroRoute: typeof GiroRoute
+  LojasFavoritasRoute: typeof LojasFavoritasRoute
   MetricasRoute: typeof MetricasRoute
   NotificacoesRoute: typeof NotificacoesRoute
   NovaPostagemRoute: typeof NovaPostagemRoute
   OcorrenciasRoute: typeof OcorrenciasRoute
   PerfilRoute: typeof PerfilRoute
+  ProdutosFavoritosRoute: typeof ProdutosFavoritosRoute
+  PromoRoute: typeof PromoRoute
   SalvosRoute: typeof SalvosRoute
   VenderRoute: typeof VenderRoute
   CanalSlugRoute: typeof CanalSlugRoute
@@ -428,6 +467,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GiroRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lojas-favoritas': {
+      id: '/lojas-favoritas'
+      path: '/lojas-favoritas'
+      fullPath: '/lojas-favoritas'
+      preLoaderRoute: typeof LojasFavoritasRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/metricas': {
       id: '/metricas'
       path: '/metricas'
@@ -461,6 +507,20 @@ declare module '@tanstack/react-router' {
       path: '/perfil'
       fullPath: '/perfil'
       preLoaderRoute: typeof PerfilRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/produtos-favoritos': {
+      id: '/produtos-favoritos'
+      path: '/produtos-favoritos'
+      fullPath: '/produtos-favoritos'
+      preLoaderRoute: typeof ProdutosFavoritosRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/promo': {
+      id: '/promo'
+      path: '/promo'
+      fullPath: '/promo'
+      preLoaderRoute: typeof PromoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/salvos': {
@@ -528,11 +588,14 @@ const rootRouteChildren: RootRouteChildren = {
   ForYouRoute: ForYouRoute,
   FuncoesRoute: FuncoesRoute,
   GiroRoute: GiroRoute,
+  LojasFavoritasRoute: LojasFavoritasRoute,
   MetricasRoute: MetricasRoute,
   NotificacoesRoute: NotificacoesRoute,
   NovaPostagemRoute: NovaPostagemRoute,
   OcorrenciasRoute: OcorrenciasRoute,
   PerfilRoute: PerfilRoute,
+  ProdutosFavoritosRoute: ProdutosFavoritosRoute,
+  PromoRoute: PromoRoute,
   SalvosRoute: SalvosRoute,
   VenderRoute: VenderRoute,
   CanalSlugRoute: CanalSlugRoute,

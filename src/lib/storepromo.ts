@@ -29,6 +29,7 @@ export type Store = StoreLocation & {
   pickup: boolean;
   delivery: boolean;
   loyalty_earn_bps?: number;
+  avatar_url?: string | null;
 };
 
 export type ProductOfferFields = DailyPromotionFields & {
@@ -51,7 +52,9 @@ export type Product = ProductOfferFields & {
   stock: number;
 };
 
-export type Registration = Store & { status: "pending" | "approved" | "suspended" };
+export type ProductLike = { product_id: string; likes_count: number; liked: boolean };
+
+export type Registration = Store & { avatar_path?: string | null; status: "pending" | "approved" | "suspended" };
 
 export type AdminStore = Pick<
   Registration,
@@ -65,6 +68,18 @@ type ProductRow = Omit<Product, "image_url"> & { image_path: string | null; acti
 type MarketplaceDatabase = {
   public: {
     Tables: {
+      storepromo_product_favorites: {
+        Row: { user_id: string; product_id: string; created_at: string };
+        Insert: { product_id: string };
+        Update: Record<never, never>;
+        Relationships: [];
+      };
+      storepromo_store_favorites: {
+        Row: { user_id: string; store_id: string; created_at: string };
+        Insert: { store_id: string };
+        Update: Record<never, never>;
+        Relationships: [];
+      };
       storepromo_buyer_profiles: {
         Row: BuyerProfileDetails & { user_id: string };
         Insert: BuyerProfileDetails & { user_id?: string };
@@ -72,9 +87,9 @@ type MarketplaceDatabase = {
         Relationships: [];
       };
       storepromo_stores: {
-        Row: Registration & { owner_id: string; created_at: string };
+        Row: Registration & { owner_id: string; created_at: string; avatar_path: string | null };
         Insert: StoreDetails & { owner_id: string; slug: string };
-        Update: Partial<StoreDetails>;
+        Update: Partial<StoreDetails> & { avatar_path?: string | null };
         Relationships: [];
       };
       storepromo_products: {
@@ -97,6 +112,14 @@ type MarketplaceDatabase = {
     };
     Views: Record<never, never>;
     Functions: {
+      storepromo_product_like_counts: {
+        Args: { p_product_ids: string[] };
+        Returns: ProductLike[];
+      };
+      storepromo_set_product_like: {
+        Args: { p_product_id: string; p_liked: boolean };
+        Returns: ProductLike[];
+      };
       storepromo_admin_role: { Args: Record<PropertyKey, never>; Returns: AdminRole | null };
       storepromo_admin_loyalty_rule: {
         Args: { p_store_id: string };
@@ -205,14 +228,27 @@ type MerchantProduct = Pick<
 > & DailyPromotionFields & { active: boolean; variants?: ProductVariant[]; inventory_revision?: number };
 
 async function readDailyPromotions(storeId?: string) {
-  const query = storepromoClient()
-    .from("storepromo_products")
-    .select("id,promotion_date,promotion_label")
-    .not("promotion_date", "is", null);
+  const table = storepromoClient().from("storepromo_products");
+  const timed = table
+    .select("id,promotion_date,promotion_label,promotion_expires_at")
+    .or("promotion_date.not.is.null,promotion_expires_at.not.is.null");
+  const current = await (storeId ? timed.eq("store_id", storeId) : timed.eq("active", true));
+  if (!current.error) {
+    return {
+      details: new Map<string, DailyPromotionFields>(current.data.map(({ id, ...promotion }) => [id, promotion])),
+      promotionExpiryAvailable: true,
+    };
+  }
+  if (!isMissingColumn(current.error.code)) throw current.error;
+
+  const query = table.select("id,promotion_date,promotion_label").not("promotion_date", "is", null);
   const result = await (storeId ? query.eq("store_id", storeId) : query.eq("active", true));
-  if (isMissingColumn(result.error?.code)) return null;
+  if (isMissingColumn(result.error?.code)) return { details: null, promotionExpiryAvailable: false };
   if (result.error) throw result.error;
-  return new Map(result.data.map(({ id, ...promotion }) => [id, promotion]));
+  return {
+    details: new Map<string, DailyPromotionFields>(result.data.map(({ id, ...promotion }) => [id, promotion])),
+    promotionExpiryAvailable: false,
+  };
 }
 
 export async function readMerchantProducts(storeId: string) {
@@ -222,8 +258,9 @@ export async function readMerchantProducts(storeId: string) {
   ]);
   return {
     ...products,
-    dailyPromotionsAvailable: promotions !== null,
-    items: products.items.map((product) => ({ ...product, ...promotions?.get(product.id) })),
+    dailyPromotionsAvailable: promotions.details !== null,
+    promotionExpiryAvailable: promotions.promotionExpiryAvailable,
+    items: products.items.map((product) => ({ ...product, ...promotions.details?.get(product.id) })),
   };
 }
 
@@ -285,27 +322,53 @@ async function readPublicProducts() {
     : current;
 }
 
-export async function readSellerProfile() {
+type SellerProfileData = {
+  store: Registration | null;
+  locationAvailable: boolean;
+  photoAvailable: boolean;
+};
+
+export const storeAvatarBucket = "storepromo-store-avatars";
+
+function storeAvatarUrl(path: string | null | undefined) {
+  return path ? storepromoClient().storage.from(storeAvatarBucket).getPublicUrl(path).data.publicUrl : null;
+}
+
+export async function readSellerProfile(): Promise<SellerProfileData> {
   const db = storepromoClient();
   const current = await db.rpc("storepromo_my_store_details").maybeSingle();
-  if (!current.error) return { store: current.data, locationAvailable: true };
-  if (current.error.code !== "PGRST202") throw current.error;
+  if (current.error && current.error.code !== "PGRST202") throw current.error;
+  const locationAvailable = !current.error;
+  const result = locationAvailable ? current : await db.rpc("storepromo_my_store").maybeSingle();
+  if (result.error) throw result.error;
+  const store = result.data;
+  if (!store) return { store, locationAvailable, photoAvailable: false };
 
-  const legacy = await db.rpc("storepromo_my_store").maybeSingle();
-  if (legacy.error) throw legacy.error;
-  return { store: legacy.data, locationAvailable: false };
+  const avatar = await db.from("storepromo_stores").select("avatar_path").eq("id", store.id).maybeSingle();
+  if (isMissingColumn(avatar.error?.code)) return { store, locationAvailable, photoAvailable: false };
+  if (avatar.error) throw avatar.error;
+  const path = avatar.data?.avatar_path;
+  return {
+    store: { ...store, avatar_path: path ?? null, avatar_url: storeAvatarUrl(path) },
+    locationAvailable,
+    photoAvailable: true,
+  };
 }
 
 async function readPublicStores() {
   const stores = storepromoClient().from("storepromo_stores");
-  const current = await stores
-    .select(`${storeFields},${storeLocationFields}`)
+  const publicFields = (fields: string) => stores.select(fields)
     .eq("status", "approved")
-    .order("name");
-  if (isMissingColumn(current.error?.code)) {
-    return stores.select(storeFields).eq("status", "approved").order("name");
-  }
-  return current;
+    .order("name")
+    .overrideTypes<(Store & { avatar_path?: string | null })[], { merge: false }>();
+  const withPhoto = await publicFields(storeFields + "," + storeLocationFields + ",avatar_path");
+  if (!isMissingColumn(withPhoto.error?.code)) return withPhoto;
+
+  const current = await publicFields(storeFields + "," + storeLocationFields);
+  if (!isMissingColumn(current.error?.code)) return current;
+
+  const photoOnly = await publicFields(storeFields + ",avatar_path");
+  return isMissingColumn(photoOnly.error?.code) ? publicFields(storeFields) : photoOnly;
 }
 
 export async function readCatalog(): Promise<{ stores: Store[]; products: Product[] }> {
@@ -320,12 +383,12 @@ export async function readCatalog(): Promise<{ stores: Store[]; products: Produc
 
   const publicStores = new Set(stores.data.map((store) => store.id));
   return {
-    stores: stores.data,
+    stores: stores.data.map(({ avatar_path, ...store }) => ({ ...store, avatar_url: storeAvatarUrl(avatar_path) })),
     products: products.data
       .filter((product) => publicStores.has(product.store_id))
       .map(({ image_path, ...product }) => ({
         ...product,
-        ...promotions?.get(product.id),
+        ...promotions.details?.get(product.id),
         image_url: image_path
           ? db.storage.from("storepromo-product-photos").getPublicUrl(image_path).data.publicUrl
           : null,

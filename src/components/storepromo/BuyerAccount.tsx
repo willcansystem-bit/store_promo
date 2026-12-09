@@ -1,35 +1,64 @@
 import type { ReactNode } from "react";
 import type { User } from "@supabase/supabase-js";
-import { Link, Navigate } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { ArrowUpRight } from "lucide-react";
 import { isMissingAdminSchema, useStoreAdminRole } from "@/lib/storepromo-admin";
 import { demo } from "@/lib/storepromo";
-import { GoogleAccess, SignOutButton, useMarketSession } from "./AccountAccess";
+import { GoogleAccess, setDemoSignedOut, SignOutButton, useMarketSession } from "./AccountAccess";
 import { MarketFrame } from "./MarketFrame";
 import { LoyaltyWallet } from "./LoyaltyWallet";
 import { demoBuyerId } from "@/lib/storepromo-buyer";
 import { BuyerProfile } from "./BuyerProfile";
 import { BuyerCheckoutOrders, DemoCheckoutOrders } from "./Checkout";
 
-export function BuyerAccount() {
+type AddressRegistration = { startAddressRegistration: boolean };
+
+export function BuyerAccount({ startAddressRegistration = false }: Partial<AddressRegistration>) {
   return demo ? (
-    <AccountPage>
-      <p className="sp-demo">Conta demonstrativa. Use dados fictícios para testar uma compra.</p>
-      <BuyerProfile buyerId={demoBuyerId} />
-      <DemoCheckoutOrders />
-    </AccountPage>
+    <DemoBuyerAccount startAddressRegistration={startAddressRegistration} />
   ) : (
-    <BuyerSession />
+    <BuyerSession startAddressRegistration={startAddressRegistration} />
   );
 }
 
-function AccountPage({ children }: { children: ReactNode }) {
+function DemoBuyerAccount({ startAddressRegistration }: AddressRegistration) {
+  const navigate = useNavigate();
+
+  function signOut() {
+    setDemoSignedOut(true);
+    void navigate({ to: "/", replace: true });
+  }
+
+  return (
+    <AccountPage
+      action={
+        <button type="button" className="sp-outline" onClick={signOut}>
+          Sair
+        </button>
+      }
+    >
+      <p className="sp-demo">Conta demonstrativa. Use dados fictícios para testar uma compra.</p>
+      <BuyerProfile buyerId={demoBuyerId} startAddressRegistration={startAddressRegistration} />
+      <DemoCheckoutOrders />
+    </AccountPage>
+  );
+}
+
+function AccountPage({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <MarketFrame>
       <main className="sp-container sp-seller">
         <section className="glass-post sp-form-panel rounded-3xl border">
-          <h1>Minha conta</h1>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h1>Minha conta</h1>
+            {action}
+          </div>
           {children}
+          {action && (
+            <Link to="/produtos-favoritos" className="sp-shop-link">
+              Favoritos
+            </Link>
+          )}
         </section>
         <section className="glass-post sp-form-panel rounded-3xl border">
           <h2>Tem uma loja?</h2>
@@ -42,7 +71,7 @@ function AccountPage({ children }: { children: ReactNode }) {
   );
 }
 
-function BuyerSession() {
+function BuyerSession({ startAddressRegistration }: AddressRegistration) {
   const session = useMarketSession();
   if (session.status === "loading") {
     return (
@@ -59,7 +88,13 @@ function BuyerSession() {
     );
   }
   if (session.user) {
-    return <AccountDestination key={session.user.id} user={session.user} />;
+    return (
+      <AccountDestination
+        key={session.user.id}
+        user={session.user}
+        startAddressRegistration={startAddressRegistration}
+      />
+    );
   }
   return (
     <AccountPage>
@@ -72,19 +107,14 @@ function BuyerSession() {
   );
 }
 
-function AccountDestination({ user }: { user: User }) {
+function AccountDestination({
+  user,
+  startAddressRegistration,
+}: { user: User } & AddressRegistration) {
   const access = useStoreAdminRole(user.id);
   const setupEmail = import.meta.env["VITE_STOREPROMO_ADMIN_SETUP_EMAIL"]?.trim().toLowerCase();
   const isSetupAccount =
     setupEmail && user.email_confirmed_at && user.email?.toLowerCase() === setupEmail;
-
-  if (access.isPending) {
-    return (
-      <AccountPage>
-        <p role="status">Verificando o acesso da sua conta…</p>
-      </AccountPage>
-    );
-  }
 
   const setupPending =
     isMissingAdminSchema(access.error) || (access.isSuccess && access.data === null);
@@ -94,12 +124,11 @@ function AccountDestination({ user }: { user: User }) {
   }
 
   return (
-    <AccountPage>
+    <AccountPage action={<SignOutButton />}>
       <p>{user.email}</p>
-      <BuyerProfile buyerId={user.id} />
+      <BuyerProfile buyerId={user.id} startAddressRegistration={startAddressRegistration} />
       <BuyerCheckoutOrders buyerId={user.id} />
       <LoyaltyWallet buyerId={user.id} />
-      <SignOutButton />
     </AccountPage>
   );
 }
