@@ -9,6 +9,12 @@ O StorePromo é um marketplace de lojas locais.
 
 ## Rodar o StorePromo no Windows
 
+
+Set-Location -LiteralPath (Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Temp\StorePromo-Demo')
+npm.cmd run dev -- --mode demonstracao --host 127.0.0.1 --port 5197 --strictPort
+
+
+
 No PowerShell, abra este diretório e rode os comandos abaixo. Em uma pasta de rede com erro de instalação, copie o projeto para um diretório local e execute os mesmos comandos na cópia.
 
 Se a unidade `E:` estiver indisponível e você já tiver o checkout em `C:`, rode os comandos direto no checkout local. Nesta máquina, o Node.js portátil também pode ser adicionado ao PATH da sessão com `$env:PATH = (Resolve-Path '.tools.local/node-v22.23.2-win-x64').Path + ';' + $env:PATH`.
@@ -29,6 +35,10 @@ npm.cmd exec --yes --package=bun@1.4.5 -- bun run dev --mode demonstracao --host
 ```
 
 Em [Administração](http://127.0.0.1:5187/admin), teste as cinco lojas, os perfis administrativos e a comissão por loja. Em [Área do lojista](http://127.0.0.1:5187/vender), escolha o perfil fictício de uma loja. A [vitrine](http://127.0.0.1:5187/lojas) mostra apenas as aprovadas. As alterações de teste valem dentro da mesma aba até recarregar ou restaurar os exemplos.
+
+## Publicar no Android e no iOS
+
+Os projetos nativos ficam em `android/` e `ios/`. Use o [guia de publicação móvel](docs/PUBLICACAO-MOBILE.md) para gerar o AAB ou arquivar o app no Xcode.
 
 ## Cadastro do comprador e compra simulada
 

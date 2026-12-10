@@ -2,27 +2,33 @@
 
 ## Marketplace de lojas locais
 
+- [x] Corrigir o procedimento de inicialização da demonstração no Windows. Em 10/12/2026, a cópia local com caminho completo instalou 445 dependências pelo bun.lock, incluindo Nitro. A vitrine, o perfil Café da Esquina e Minha conta responderam HTTP 200 na porta 5197.
+
 - [x] Abrir Minha conta do comprador após o login, sem aguardar a consulta de função administrativa, e identificar a indisponibilidade do formulário de nome e endereço. Em 09/12/2026, passaram TypeScript e 102 testes de interface. O Chrome com Supabase simulado mostrou a conta ativa e Favoritos enquanto a consulta administrativa estava pendente. A aprovação continua reservada às lojas.
 
 - [x] Simplificar o topo de Lojas Locais e manter Venda no StorePromo em destaque. Em 09/12/2026, passaram TypeScript e 101 testes de interface. O Chrome em 344 px verificou os dois temas, a busca em largura total, os atalhos Ver lojas e Favoritos, os filtros recolhidos que conservam a seleção e o acesso à área do lojista pelo aviso.
 
 - [x] Permitir ao lojista trocar a foto do perfil da loja e exibi-la no perfil público e na lista de lojas. Em 09/12/2026, passaram TypeScript, 101 testes de interface e 35 testes de banco. O Chrome com Supabase simulado confirmou upload, atualização do perfil, remoção da foto anterior e exibição pública. O banco descartável confirmou que outras contas não podem gravar ou remover a foto e que a foto em uso fica protegida contra remoção.
-- [ ] Aplicar a [migração de foto da loja](../supabase/migrations/202612090005_storepromo_store_avatar.sql) no Supabase do StorePromo e testar o upload com uma loja real. Em 09/12/2026, a API do destino retornou `42703` para `avatar_path`.
+- [ ] Aplicar a [migração de foto da loja](../supabase/migrations/202612090005_storepromo_store_avatar.sql) no Supabase do StorePromo e testar o upload com uma loja real. Em 10/12/2026, a API retornou `42703` para `avatar_path`.
 
 - [x] Mover o convite Tem uma loja? para o topo de Lojas Locais, acima do destaque da vitrine, e tornar o cartão inteiro um link para a área do lojista. Em 09/12/2026, passaram TypeScript e 17 testes da vitrine. O Chrome confirmou a posição e o clique em 320 px nos temas claro e escuro.
 
 - [x] Permitir data e hora opcionais para encerrar a promoção no horário de Brasília. Em 09/12/2026, passaram TypeScript, 97 testes de interface e 34 testes de banco. Os 19 testes direcionados passaram após o ajuste final do formulário. O Chrome, com oferta simulada, confirmou que o selo sumiu e a vitrine voltou ao preço normal sem recarregar, mantendo o produto ativo. A aba Promo retirou a oferta vencida. O banco confirmou preço normal para novas reservas e conservação do preço das reservas anteriores.
-- [ ] Aplicar a [migração de expiração de promoções](../supabase/migrations/202612090004_storepromo_promotion_expiry.sql) no Supabase do StorePromo e verificar uma promoção real com prazo. Em 09/12/2026, a API confirmou os campos de preço promocional e selo, mas retornou `42703` para o campo de expiração.
+- [ ] Aplicar a [migração de expiração de promoções](../supabase/migrations/202612090004_storepromo_promotion_expiry.sql) no Supabase do StorePromo e verificar uma promoção real com prazo. Em 10/12/2026, a API retornou `42703` para `promotion_expires_at`.
+
+- [x] Exibir em Favoritos as contas Google que o comprador escolheu lembrar em Minha conta. Em 10/12/2026, os 117 testes confirmaram consentimento, remoção e seleção da conta nas duas coleções. O Chrome em 344 px confirmou a posição da lista e a entrega ao Google da sugestão de conta com e-mail fictício. A conclusão com uma conta real segue pendente.
 
 - [x] Reunir lojas e produtos salvos na página Favoritos, com duas coleções e um único atalho em Minha conta. Em 09/12/2026, passaram TypeScript e 95 testes de interface. O Chrome em 320 px confirmou o destaque da coleção ativa, a separação entre uma loja e um produto favoritados e a persistência após recarregar.
 
 - [x] Usar apenas Indicação no selo do feed Promo e Limpar preferência na ação. Em 09/12/2026, passaram TypeScript e 10 testes de catálogo, incluindo a ordenação por categoria e o retorno à ordem padrão ao limpar a preferência. A prévia respondeu HTTP 200 e mostrou o selo atualizado.
 
 - [x] Separar as curtidas dos favoritos. Na Promo, o coração exibe a contagem e a bandeirinha adiciona aos Produtos favoritos. Na vitrine e na lista de lojas, Favoritar usa a bandeirinha nas cores do tema. Em 09/12/2026, passaram TypeScript, 95 testes de interface e 33 testes de banco. No Chrome em 344 px e tema escuro, o total foi de 0 a 1 e voltou a 0 sem remover o favorito. O favorito persistiu após recarregar e apareceu na lista. O banco descartável comprovou a soma entre contas, a remoção da própria curtida e o bloqueio de duplicatas.
-- [ ] Aplicar a [migração de curtidas de produtos](../supabase/migrations/202612090003_storepromo_product_likes.sql) no Supabase do StorePromo e homologar o contador com contas reais. Em 09/12/2026, a API do destino retornou `PGRST202` para a função de contagem.
+- [x] Confirmar a disponibilidade da [migração de curtidas de produtos](../supabase/migrations/202612090003_storepromo_product_likes.sql) no Supabase do StorePromo. Em 10/12/2026, a função pública de contagem respondeu HTTP 200 e retornou a contagem de Velas Brancas.
+- [ ] Homologar a inclusão, remoção e atualização do contador de curtidas com contas reais.
 
 - [x] Adicionar coração aos cartões da vitrine e botão Favoritos ao lado da busca, com página Produtos favoritos acessível também em Minha conta. Em 09/12/2026, passaram TypeScript, 94 testes de interface e 32 testes de banco. No Chrome em 344 px, o coração salvou sem abrir o cartão, o produto permaneceu após recarregar e pôde ser removido. Na prévia conectada, o coração abriu o pop-up de login para visitantes. O banco descartável confirmou isolamento e restrição a produtos publicados em lojas aprovadas.
-- [ ] Aplicar a [migração de produtos favoritos](../supabase/migrations/202612090002_storepromo_product_favorites.sql) no Supabase do StorePromo e conferir inclusão e remoção com contas reais. Em 09/12/2026, a API do destino retornou `PGRST205` para a tabela nova.
+- [x] Confirmar a disponibilidade da tabela criada pela [migração de produtos favoritos](../supabase/migrations/202612090002_storepromo_product_favorites.sql) no Supabase do StorePromo. Em 10/12/2026, a API retornou HTTP 401 com código `42501` para uma consulta sem sessão.
+- [ ] Conferir a inclusão e a remoção de produtos favoritos com contas reais.
 
 - [x] Criar Lojas favoritas com coração na lista e no perfil, acesso pela lista e por Minha conta e armazenamento por conta. Em 09/12/2026, passaram TypeScript, 93 testes de interface e 31 testes de banco. O Chrome confirmou inclusão, persistência após recarregar e remoção na prévia demonstrativa, além do acesso ao pop-up de login na prévia conectada. O banco descartável confirmou isolamento entre compradores e restrição a lojas aprovadas.
 - [x] Aplicar a [migração de lojas favoritas](../supabase/migrations/202612090001_storepromo_store_favorites.sql) no Supabase do StorePromo. Em 09/12/2026, o usuário confirmou que conseguiu favoritar uma loja. A API do destino retornou HTTP 401 com código `42501` sem sessão, confirmando que a tabela existe e o acesso anônimo é recusado.
@@ -30,7 +36,16 @@
 
 - [x] Concentrar o acesso à lista de lojas em Lojas Locais, com o botão Ver lojas no topo e três atalhos no menu. Em 09/12/2026, passaram TypeScript e 24 testes de interface. O Chrome confirmou o percurso da vitrine para a lista e o perfil de uma loja, com Lojas Locais em destaque e retorno à vitrine, nas prévias conectada e demonstrativa.
 
-- [x] Verificar o pop-up de login na prévia conectada. Em 09/12/2026, o Chrome confirmou que Conta abre o pop-up sobre a vitrine na porta 5186, que Entrar com Google está habilitado e que o Supabase redireciona para accounts.google.com com retorno para a rota Conta. A conclusão do login com uma conta real segue pendente.
+- [x] Verificar o pop-up de login na prévia conectada. Em 09/12/2026, o Chrome confirmou que Conta abre o pop-up sobre a vitrine na porta 5186, que Entrar com Google está habilitado e que o Supabase redireciona para accounts.google.com com retorno para a rota Conta. Em 10/12/2026, a prévia conectada foi reativada na porta 5186. O Chrome confirmou o botão habilitado e o redirecionamento do Supabase para accounts.google.com com retorno para /conta. A conclusão do login com uma conta real segue pendente.
+
+- [x] Usar a largura e a altura do diálogo do StorePromo como dimensões externas da janela do Google. Em 10/12/2026, o Chrome em uma área de 344 × 640 px mediu 312 × 319 px no diálogo e na janela do Google, mantendo a vitrine aberta. Na prévia incorporada simulada, ambos mediram 357 × 318 px. Passaram 113 testes.
+
+- [x] Conter a abertura do login com Google na prévia compacta. Em 10/12/2026, o Chrome em 344 px chegou ao Google na mesma aba, sem criar outra janela. Em 900 px, a janela solicitou 406 px de largura centralizados sobre a vitrine de 430 px. Na simulação de uma prévia incorporada, o diálogo manteve a página aberta e mostrou o atalho para abrir o StorePromo no navegador. TypeScript e 112 testes passaram.
+
+- [x] Centralizar e limitar o tamanho da janela do Google à área disponível do app. Em 10/12/2026, o Chrome confirmou largura solicitada de 366 px e altura de 640 px em uma área de 390 × 720 px, com a vitrine preservada na aba original. A página do Google respondeu com X-Frame-Options: DENY.
+- [ ] Conferir o cliente OAuth associado ao Supabase do StorePromo e configurar a marca StorePromo no Google Auth Platform. Em 10/12/2026, a tela apresentada pelo usuário ainda mostrava Giro+.
+
+- [x] Abrir a tela do Google em uma janela separada ao clicar em Entrar com Google. Em 10/12/2026, o Chrome confirmou que a janela chegou ao Google enquanto a vitrine permaneceu aberta na porta 5186. O teste de interface verificou a abertura e a possibilidade de tentar novamente após fechar a janela. Com pop-ups bloqueados, continua disponível a entrada na mesma aba. O retorno com conta real segue pendente.
 
 - [x] Permitir navegação pública e abrir o pop-up de login com Google apenas em Conta, compra, curtida e comentários. Em 09/12/2026, passaram TypeScript e 92 testes de interface. Em 344 px, o Chrome confirmou a saída para a vitrine, a navegação até Promo, os quatro gatilhos, o fechamento sem sair da página e o acesso direto a Conta com o pop-up sobre a vitrine. A homologação com uma conta Google real segue pendente.
 
@@ -51,10 +66,10 @@
 - [x] Preparar o commit `subindo jarvis e ajustes` em 08/12/2026. Revisados os arquivos pendentes e os commits locais. `git diff --check origin/main` passou, e a lista de arquivos ficou sem configurações locais ou dependências instaladas.
 
 - [x] Mostrar indicações do Jarvis somente no For You e até 20 publicações em ordem decrescente de publicação no Início. Em 08/12/2026, passaram TypeScript, 89 testes de interface e 30 testes de banco. Os testes confirmaram a consulta automática a cada 30 segundos com a página ativa, a entrada de um item novo, a republicação e a exclusão de rascunhos da consulta pública. As duas rotas responderam HTTP 200 na prévia.
-- [ ] Aplicar a [migração da data de publicação](../supabase/migrations/202612080004_storepromo_product_publication.sql) no Supabase conectado e homologar uma publicação real na primeira posição do Início.
+- [ ] Aplicar a [migração da data de publicação](../supabase/migrations/202612080004_storepromo_product_publication.sql) no Supabase conectado e homologar uma publicação real na primeira posição do Início. Em 10/12/2026, a API retornou `42703` para `published_at`.
 
 - [x] Mostrar no painel do lojista quando um produto ativo aguarda a aprovação da loja ou pertence a uma loja suspensa. Em 09/12/2026, passaram TypeScript e 110 testes de interface, incluindo os estados aprovada, pendente, suspensa e produto em rascunho.
-- [ ] Verificar a publicação de Velas Brancas, da loja Gus. Em 09/12/2026, o responsável identificou a loja e a consulta pública ao Supabase conectado retornou zero registros para a loja e para o produto. Ainda falta conferir o status da loja no painel autenticado.
+- [x] Verificar a publicação de Velas Brancas, da loja Gus. Em 09/12/2026, o responsável confirmou que o produto apareceu na vitrine. Em 10/12/2026, uma consulta pública ao Supabase retornou HTTP 200 com Velas Brancas associado à Gus, com a loja aprovada.
 
 - [x] Suavizar a tipografia e os botões do StorePromo, com pesos menores, botões arredondados e ícones de traço fino na navegação e no For You. Em 08/12/2026, passaram TypeScript e 88 testes. A prévia serviu os estilos e ícones atualizados, e o CSS manteve áreas de toque de pelo menos 44 px nos controles principais.
 
@@ -144,6 +159,29 @@ Manter a navegação inferior e os cartões translúcidos do StorePromo com tema
 - [ ] Criar painel administrativo para aprovar lojas, moderar produtos e publicar anúncios e promoções programados. Identificar destaques patrocinados e medir pedidos atribuídos às campanhas.
 - [ ] Homologar suporte, cancelamento, devolução e privacidade antes da abertura ao público. Testar estoque concorrente e ao menos um pedido completo de retirada e outro de entrega, do checkout à conciliação.
 - [ ] Rodar piloto em uma região com lojas que já mantenham estoque atualizado. Acompanhar pedidos concluídos por loja, conversão, cancelamentos por estoque, cumprimento do prazo, recompra em 30 dias e margem por pedido.
+
+### Publicação nas lojas de aplicativos
+
+- [x] Conferir os requisitos da Google Play, App Store e Microsoft Store em 10/12/2026. O repositório tem a versão web em Vite/Nitro. A busca não encontrou projetos Android/iOS, manifesto PWA ou pacotes AAB, IPA e MSIX. O estado das contas de publicação depende da conferência nos portais.
+- [x] Gerar os projetos Android e iOS com a interface do StorePromo empacotada e preparar os comandos de assinatura e envio. Em 10/12/2026, o Capacitor sincronizou as duas plataformas. O Chrome serviu a vitrine e a lista de lojas a partir dos arquivos estáticos. TypeScript e 117 testes passaram. O servidor reconheceu as origens nativas do checkout sem expor o webhook por CORS. [Guia de publicação móvel](PUBLICACAO-MOBILE.md)
+
+- [x] Gerar e verificar os artefatos Android de demonstração. Em 10/12/2026, Gradle compilou com alvo API 36. O AAB contém a interface e o manifesto, sem assinatura de upload, e a assinatura de depuração do APK foi verificada. Os arquivos estão em `dist/mobile/`. O resumo para retomada está no [guia de publicação móvel](PUBLICACAO-MOBILE.md#onde-paramos-em-10122026). A ordem de execução está em [Próximos passos](PUBLICACAO-MOBILE.md#próximos-passos).
+
+- [ ] Confirmar o identificador de app nas contas das lojas, habilitar os retornos móveis do Google no Supabase, testar em aparelhos reais e gerar os binários assinados para envio.
+
+- [x] Instalar e testar o APK de demonstração no emulador Android 36. Em 10/12/2026, o APK instalou, abriu a vitrine em 390 px sem rolagem horizontal e preservou a loja favoritada ao recarregar. O cadastro fictício retornou ao Café da Esquina e dois pedidos apareceram no histórico, por Pix e cartão simulados. O monitor da WebView registrou zero requisições de pagamento.
+
+- [ ] Instalar o APK de demonstração em um Android físico e testar vitrine, navegação e compra simulada. Em 10/12/2026, o ADB iniciou com a lista de dispositivos vazia. O APK está disponível em `dist/mobile/`.
+
+- [x] Criar as páginas públicas de privacidade e de solicitação de exclusão. Em 10/12/2026, o build web retornou HTTP 200 nas duas rotas e confirmou os links em Minha conta, na área do lojista e na administração. TypeScript, 119 testes de interface e 36 testes de banco passaram. O banco descartável confirmou sessão obrigatória, isolamento entre contas e reenvio sem duplicar a solicitação.
+
+- [ ] Aplicar a [migração de solicitações de exclusão](../supabase/migrations/202612100001_storepromo_account_deletion_requests.sql) no Supabase do StorePromo e homologar registro, tratamento e conclusão. Confirmar o contato, a retenção e o prazo de atendimento antes de publicar a política definitiva. [Fluxo de privacidade](PUBLICACAO-MOBILE.md#privacidade-e-solicitações-de-exclusão)
+
+- [ ] Definir a entidade publicadora. Conferir razão social, endereço, e-mail corporativo, representante autorizado e D‑U‑N‑S. Confirmar o estado das contas nos portais. Guardar as chaves e senhas fora do repositório.
+- [ ] Google Play. Verificar a conta de organização e seu perfil vinculado. Definir o identificador do app e preparar AAB assinado com chave de upload e Play App Signing. Publicar a política de privacidade, preencher Segurança dos dados, oferecer exclusão da conta pelo app e pela web e preparar acesso de revisão. [Conta](https://support.google.com/googleplay/android-developer/answer/13628312) · [Assinatura](https://developer.android.com/studio/publish/app-signing) · [Exclusão](https://support.google.com/googleplay/android-developer/answer/13327111)
+- [ ] App Store. Verificar Apple Developer Program e App Store Connect, configurar Bundle ID e assinatura de distribuição. Oferecer login equivalente ao Google conforme a regra 4.8, exclusão de conta no app e acesso de revisão. Garantir experiência compatível com a regra de funcionalidade mínima. [Cadastro](https://developer.apple.com/help/account/membership/program-enrollment/) · [Revisão](https://developer.apple.com/app-store/review/guidelines/)
+- [ ] Microsoft Store. Validar a conta Company do Partner Center com D‑U‑N‑S ou documentos oficiais, reservar o nome e obter os dados de identidade do pacote. Preparar um pacote Windows. O caminho PWA depende do site público e do manifesto web. [Cadastro](https://learn.microsoft.com/en-us/windows/apps/publish/partner-center/open-a-developer-account?tabs=company) · [PWA](https://learn.microsoft.com/en-us/microsoft-edge/progressive-web-apps/how-to/microsoft-store)
+- [ ] Publicar o backend em HTTPS e testar login, retorno do Google, exclusão de conta e checkout de produtos físicos em cada plataforma. Configurar o provedor de pagamentos separadamente das credenciais de publicação. [Google Play](https://support.google.com/googleplay/android-developer/answer/9858738) · [App Store](https://developer.apple.com/app-store/review/guidelines/#other-purchase-methods) · [Microsoft Store](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies-and-code-of-conduct)
 
 ### Referências de pagamento
 
