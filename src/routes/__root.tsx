@@ -9,22 +9,15 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { prepareNativeLogin } from "@/lib/storepromo-mobile";
 
 import appCss from "../styles.css?url";
 import marketCss from "../components/storepromo/market.css?url";
 import { MarketAccessGate } from "@/components/storepromo/MarketAccessGate";
-import { supabaseConfigured } from "@/lib/supabase";
-import { AuthProvider } from "@/hooks/useAuth";
-import { AppShell } from "@/components/giro/AppShell";
-import { Toaster } from "@/components/ui/sonner";
 
 const THEME_SCRIPT = `
   try {
-    const theme = localStorage.getItem('giro:theme') || 'dark';
-    const dark = theme === 'dark' ||
-      (theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
-    document.documentElement.classList.toggle('dark', dark);
     if (localStorage.getItem('storepromo:theme') === 'dark') {
       document.documentElement.dataset.storepromoTheme = 'dark';
     }
@@ -137,52 +130,20 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 function RootComponent() {
+  useEffect(prepareNativeLogin, []);
   const { queryClient } = Route.useRouteContext();
   const pathname = useLocation({
     select: (location) => location.pathname.replace(/\/$/, "") || "/",
   });
-  if (
-    pathname === "/" ||
-    pathname === "/promo" ||
-    pathname === "/for-you" ||
-    pathname === "/vender" ||
-    pathname === "/conta" ||
-    pathname === "/admin" ||
-    pathname === "/lojas" ||
-    pathname === "/lojas-favoritas" ||
-    pathname === "/produtos-favoritos" ||
-    pathname.startsWith("/lojas/")
-  ) {
-    return (
-      <QueryClientProvider client={queryClient}>
-        <MarketAccessGate pathname={pathname}>
-          <Outlet />
-        </MarketAccessGate>
-      </QueryClientProvider>
-    );
-  }
-  if (!supabaseConfigured) {
-    return (
-      <main className="flex min-h-screen items-center justify-center px-4">
-        <div className="max-w-md text-center">
-          <h1 className="text-xl font-semibold">Giro+ em configuração</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
-            Conecte o projeto Supabase para carregar as notícias e habilitar o login.
-          </p>
-        </div>
-      </main>
-    );
-  }
+  const recoveringPassword = useLocation({
+    select: (location) => new URLSearchParams(location.searchStr).get("email") === "recuperar",
+  }) && pathname === "/conta";
 
   return (
     <QueryClientProvider client={queryClient}>
-      {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <AuthProvider>
-        <AppShell>
-          <Outlet />
-        </AppShell>
-        <Toaster position="top-center" />
-      </AuthProvider>
+      <MarketAccessGate pathname={pathname} recoveringPassword={recoveringPassword}>
+        <Outlet />
+      </MarketAccessGate>
     </QueryClientProvider>
   );
 }

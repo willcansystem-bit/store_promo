@@ -61,8 +61,6 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-glass: var(--glass);
-  --color-like: var(--like);
-  --color-urgent: var(--urgent);
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
 }
 
@@ -95,8 +93,6 @@
   --glass-warm: oklch(0.80 0.12 57 / 0.22);
   --glass-cool: oklch(0.80 0.075 252 / 0.22);
   --glass-card: oklch(0.995 0.003 255 / 0.82);
-  --like: oklch(0.63 0.24 15);
-  --urgent: oklch(0.6 0.23 27);
   --chart-1: oklch(0.69 0.21 45);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
@@ -152,14 +148,6 @@
   --shadow-glass: 0 8px 32px -12px oklch(0 0 0 / 0.6), inset 0 1px 0 oklch(1 0 0 / 0.06);
 }
 
-.giro-surface {
-  background-image:
-    radial-gradient(ellipse at 100% 0%, var(--glass-cool), transparent 60%),
-    radial-gradient(ellipse at 0% 8rem, var(--glass-warm), transparent 58%);
-  background-repeat: no-repeat;
-  background-size: 100% 42rem;
-}
-
 .glass {
   background:
     linear-gradient(145deg, var(--glass-sheen), transparent 55%),
@@ -175,13 +163,6 @@
     -webkit-backdrop-filter: blur(22px) saturate(170%);
     backdrop-filter: blur(22px) saturate(170%);
   }
-}
-
-.glass-dock {
-  background-image:
-    linear-gradient(170deg, var(--glass-sheen), transparent 70%),
-    radial-gradient(ellipse at 4% -10%, var(--glass-warm), transparent 62%),
-    radial-gradient(ellipse at 100% 100%, var(--glass-cool), transparent 62%);
 }
 
 .glass-post {
@@ -213,31 +194,6 @@
   .glass-post {
     background: var(--card);
   }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .urgency-button[data-unread="true"] {
-    animation: urgency-pulse 1.8s ease-in-out infinite;
-  }
-}
-
-@keyframes urgency-pulse {
-  0%, 100% {
-    box-shadow: 0 0 0 0 transparent;
-  }
-  50% {
-    box-shadow: 0 0 0 4px color-mix(in oklab, var(--urgent) 58%, transparent),
-      0 0 14px color-mix(in oklab, var(--urgent) 55%, transparent);
-  }
-}
-
-@keyframes pop {
-  0% { transform: scale(1); }
-  40% { transform: scale(1.35); }
-  100% { transform: scale(1); }
-}
-@utility animate-pop {
-  animation: pop 0.32s ease-out;
 }
 
 @layer base {

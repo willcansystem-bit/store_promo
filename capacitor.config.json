@@ -1,0 +1,11 @@
+{
+  "appId": "com.storepromo.app",
+  "appName": "StorePromo",
+  "webDir": ".output/public",
+  "server": {
+    "androidScheme": "https"
+  },
+  "ios": {
+    "contentInset": "always"
+  }
+}

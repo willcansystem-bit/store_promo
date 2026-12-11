@@ -1,12 +1,42 @@
 import { useQuery } from "@tanstack/react-query";
-import { demo } from "./storepromo";
+import { demo, storepromoClient } from "./storepromo";
+import type { OrderAddress } from "./storepromo-order";
 
-export const checkoutEndpoint = "/api/storepromo/checkout";
+const mobileApiOrigin = import.meta.env["VITE_STOREPROMO_API_ORIGIN"]?.trim().replace(/\/$/, "");
+export const checkoutConfigured = import.meta.env.MODE !== "mobile" || Boolean(mobileApiOrigin);
+export const checkoutEndpoint =
+  (import.meta.env.MODE === "mobile" ? (mobileApiOrigin ?? "") : "") + "/api/storepromo/checkout";
+
+export async function checkoutAccessToken() {
+  const { data, error } = await storepromoClient().auth.getSession();
+  if (error) throw error;
+  return data.session?.access_token;
+}
+
+export async function requestProductPayment(details: {
+  storeId: string;
+  productId: string;
+  variantId: string | null;
+  quantity: number;
+  fulfillment?: { method: "delivery"; address: OrderAddress };
+  note?: string;
+}) {
+  const token = await checkoutAccessToken();
+  if (!token) return { code: "login_required" };
+  const reply = await fetch(checkoutEndpoint, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify(details),
+  });
+  if (reply.status === 401) return { code: "login_required" };
+  const result: { url?: string; error?: string; code?: string } = await reply.json();
+  return reply.ok ? result : { ...result, url: undefined };
+}
 
 export function useCheckoutStore(enabled: boolean) {
   return useQuery({
     queryKey: ["storepromo", "checkout-store"],
-    enabled: enabled && !demo,
+    enabled: enabled && !demo && checkoutConfigured,
     retry: false,
     staleTime: 60_000,
     queryFn: async () => {

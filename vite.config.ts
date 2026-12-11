@@ -4,12 +4,12 @@ import react from "@vitejs/plugin-react";
 import { nitro } from "nitro/vite";
 import { defineConfig } from "vite";
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   resolve: { tsconfigPaths: true },
   plugins: [
     tailwindcss(),
-    tanstackStart({ server: { entry: "server" } }),
+    tanstackStart({ server: { entry: "server" }, spa: { enabled: mode === "mobile" } }),
     nitro({ preset: "node-server" }),
     react(),
   ],
-});
+}));

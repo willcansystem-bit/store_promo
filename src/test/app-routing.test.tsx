@@ -1,24 +1,29 @@
 import { QueryClient } from "@tanstack/react-query";
-import { createRouter, rootRouteId } from "@tanstack/react-router";
+import { createRouter } from "@tanstack/react-router";
 import { describe, expect, it } from "vitest";
-
 import { routeTree } from "@/routeTree.gen";
 
-// Match routes without running loaders or rendering: loaders may need a server or
-// network the test run lacks, and jsdom never loads the stylesheets React waits on.
-describe("App routing", () => {
-  it("matches a page for / instead of falling back to not found", () => {
-    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
+const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
 
-    const matches = router.matchRoutes("/");
-
-    expect(matches.at(-1)?.routeId).not.toBe(rootRouteId);
+describe("Rotas do StorePromo", () => {
+  it.each([
+    ["/", "/"],
+    ["/promo", "/promo"],
+    ["/for-you", "/for-you"],
+    ["/lojas/cafe-da-esquina", "/lojas/$slug"],
+    ["/conta", "/conta"],
+    ["/vender", "/vender"],
+    ["/admin", "/admin"],
+    ["/carrinho", "/carrinho"],
+    ["/mensagens", "/mensagens"],
+    ["/privacidade", "/privacidade"],
+    ["/excluir-conta", "/excluir-conta"],
+  ])("resolve %s no marketplace", (path, routeId) => {
+    expect(router.matchRoutes(path).at(-1)?.routeId).toBe(routeId);
   });
 
-  it("reconhece o envio e a revisão de ocorrências", () => {
-    const router = createRouter({ routeTree, context: { queryClient: new QueryClient() } });
-    const matches = router.matchRoutes("/ocorrencias", { aba: "revisar" });
-    expect(matches.at(-1)?.routeId).toBe("/ocorrencias");
-    expect(matches.at(-1)?.search).toEqual({ aba: "revisar" });
-  });
+  it.each(["/giro", "/canais", "/noticia/exemplo", "/ocorrencias", "/entrar"])(
+    "não oferece mais a rota editorial %s",
+    (path) => expect(router.matchRoutes(path).every(({ routeId }) => routeId === "__root__")).toBe(true),
+  );
 });

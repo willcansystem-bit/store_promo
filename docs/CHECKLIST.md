@@ -2,6 +2,43 @@
 
 ## Marketplace de lojas locais
 
+- [x] Exibir etiquetas de Retirada e Entrega por produto na Promo, em Lojas Locais e nos detalhes. Permitir ao lojista salvar e editar a modalidade no cadastro do anúncio. Produtos antigos herdam as opções da loja, e o carrinho e o checkout respeitam a modalidade efetiva. Em 11/12/2026, passaram TypeScript, 118 testes de interface, 41 testes de banco e os builds web. No Chrome em 320 px, as duas vitrines exibiram as etiquetas sem rolagem horizontal.
+- [ ] Aplicar a [migração de modalidades por produto](../supabase/migrations/202612110005_storepromo_product_fulfillment.sql) no Supabase do StorePromo e homologar o cadastro com um lojista real. Em 11/12/2026, a API retornou HTTP 400 com código 42703 para a coluna e a conta ativa da CLI não listou o projeto StorePromo. Até a aplicação, a prévia conectada usa as opções da loja.
+
+- [x] Retirar a interface editorial antiga do StorePromo, incluindo rotas, imagens, componentes, estilos e a configuração de execução associada. Em 11/12/2026, passaram TypeScript, 115 testes de interface, 40 testes de banco e os builds demonstrativo, conectado e Capacitor. Nas duas prévias, 13 rotas do aplicativo responderam HTTP 200 e seis endereços antigos retornaram HTTP 404. O Chrome confirmou a navegação e o checkout misto na demonstração. O histórico Git e as migrações publicadas ficam preservados. A marca no consentimento do Google segue em homologação no provedor.
+
+- [x] Combinar entrega e retirada no checkout demonstrativo, inclusive em produtos da mesma loja. A retirada exige nome, data e horário futuro por loja. Em 11/12/2026, passaram TypeScript, o build demonstrativo e 133 testes de interface. O teste de compra mista confirmou um frete por loja, endereço de entrega, validação de retirada e registro no histórico. O Chrome em 344 px verificou os campos obrigatórios sem rolagem horizontal.
+- [ ] Integrar o checkout de múltiplos produtos e o agendamento de retirada aos pedidos reais. Validar nome, data e horário no servidor, registrar os dados para comprador e lojista e homologar reserva, cobrança e acompanhamento por modalidade. O checkout conectado ainda reserva um produto por pagamento.
+
+- [x] Usar o menu inferior flutuante da Promo em Minha conta e Lojas Locais, sem faixa de fundo nem borda externa, com largura limitada. Em 11/12/2026, o Chrome confirmou as três abas em larguras de 344 e 1.200 px, com o menu centralizado e limitado a 400 px. Passaram 22 testes de interface e os builds web demonstrativo e conectado.
+
+- [x] Confirmar a gravação das ofertas da Promo no carrinho, com botão identificado e aviso quando o navegador restringir o armazenamento. Em 11/12/2026, 132 testes de interface passaram. No Chrome em 320 px, a oferta manteve o preço e a variante após recarregar o carrinho, inclusive com o armazenamento local bloqueado e recuperação pela mesma aba.
+
+- [x] Abrir a tela Comprar com os itens selecionados, endereço, retirada ou entrega, recado por loja, pagamento e totais discriminados. Em 11/12/2026, passaram TypeScript, 130 testes de interface, 40 testes de banco e os builds web demonstrativo e conectado. O teste de interface confirmou o registro de pedidos fictícios de duas lojas com frete, cupons, pontos e recado. O banco descartável confirmou o isolamento do recado entre contas.
+- [ ] Aplicar a [migração do recado no pedido](../supabase/migrations/202612110004_storepromo_checkout_note.sql) após a de pedidos e vendas. Homologar o recado com comprador e lojista e o retorno do pagamento no ambiente conectado. O checkout conectado segue com o pagamento de um item por vez na loja piloto.
+
+- [x] Agrupar o carrinho por loja e permitir seleção individual, por loja e geral, edição de quantidade ou variante, remoção e revisão dos itens selecionados. Em 11/12/2026, passaram TypeScript, 129 testes de interface e os builds web. No Chrome em 320 px, o subtotal acompanhou a seleção acima do menu, e a compra fictícia preservou variante e quantidade no pedido.
+- [ ] Definir as regras dos cupons por loja ou da plataforma e integrá-las ao checkout antes de aceitar códigos no carrinho.
+
+- [x] Retirar a conversa duplicada dos anúncios da Promo. Em 11/12/2026, 29 testes direcionados passaram, incluindo a presença de Mensagens no topo e de Comentários no anúncio.
+
+- [x] Retirar o atalho de tema do cabeçalho e manter Alternar tema em Configurações. Em 11/12/2026, os 127 testes de interface passaram, incluindo a ausência no cabeçalho e a troca de tema com persistência nas configurações.
+
+- [x] Permitir foto compactada ou vídeo de até oito segundos na criação e edição do anúncio, com capa estática e reprodução sob demanda. Em 11/12/2026, o Chrome reduziu uma foto de 3.097.023 para 148.465 bytes e produziu um vídeo de 7,76 s com 58.304 bytes e largura de 480 px. O arquivo acima de oito segundos foi recusado. Passaram TypeScript, 127 testes de interface, 39 de banco e builds web e Capacitor. O teste do player confirmou que o vídeo só é solicitado depois de tocar em Assistir vídeo.
+- [x] Confirmar a coluna `video_path` no Supabase do StorePromo após a [migração de mídia](../supabase/migrations/202612110003_storepromo_product_media.sql). Em 11/12/2026, a API pública respondeu HTTP 200 para a consulta à coluna.
+- [ ] Homologar o envio, a troca de mídia e a reprodução de um vídeo publicado, com conta de lojista e no app instalado.
+
+- [x] Compactar os anúncios de Lojas Locais em duas colunas, destacar foto, preço e quantidade vendida e recolher descrição, variantes, retirada, entrega e conversa nos três pontinhos. Em 11/12/2026, o Chrome confirmou a grade sem rolagem horizontal em 320 px, os atalhos de carrinho e favoritos, a abertura dos detalhes e o menu em tema escuro a 390 px. Passaram TypeScript, 126 testes de interface e os builds web e Capacitor.
+
+- [x] Mostrar unidades vendidas nos anúncios a partir dos pedidos pagos. Em 11/12/2026, o banco descartável confirmou duas unidades após a repetição da mesma confirmação de pagamento. No Chrome em 320 px, a demonstração passou de zero para duas unidades após o pedido fictício.
+- [x] Adicionar carrinho, mensagens e configurações ao topo e os atalhos de carrinho e conversa aos anúncios. Em 11/12/2026, o Chrome em 320 px confirmou os atalhos, a opção obrigatória do produto, a quantidade, a persistência do carrinho após recarregar, a tela de configurações da loja e a entrada em Mensagens.
+- [x] Exibir aviso para escolher a cidade das ofertas e permitir outro endereço no pedido de entrega. Em 11/12/2026, o Chrome filtrou a vitrine por cidade e confirmou endereço alternativo no histórico de compra fictícia, mantendo o cadastro do comprador e sem solicitação de pagamento. O banco confirmou o snapshot privado do endereço e recusou a troca em uma reserva pendente.
+- [x] Implementar conversas privadas por produto e acompanhar o pagamento, expedição, retirada e entrega em Meus pedidos. Em 11/12/2026, o banco descartável confirmou mensagem e resposta, isolamento entre contas e alterações de etapa somente pelo lojista. Um teste de interface confirmou a atualização da etapa após evento simulado. Passaram TypeScript, 126 testes de interface, 38 testes de banco e os builds web e Capacitor.
+- [ ] Aplicar [pedidos e vendas](../supabase/migrations/202612110001_storepromo_order_experience.sql) e [mensagens](../supabase/migrations/202612110002_storepromo_product_messages.sql) no Supabase do StorePromo. Homologar com um comprador e uma loja, confirmação de pagamento, recebimento de eventos em tempo real, privacidade do endereço e funcionamento no app instalado. Em 11/12/2026, o contador respondeu HTTP 404 com `PGRST202` e a conta da CLI não tinha acesso administrativo ao projeto StorePromo.
+
+- [x] Incluir cadastro, login e recuperação por e-mail e senha em Minha conta e no diálogo de entrada do comprador. Em 11/12/2026, passaram TypeScript, 125 testes de interface e o build Nitro. O Chrome em 344 px mostrou Google e e-mail no mesmo diálogo. Com respostas de autenticação simuladas e o SDK real, o Chrome confirmou o pedido de recuperação, a troca do código PKCE, o salvamento da nova senha e a remoção do código da URL.
+- [ ] Homologar confirmação de cadastro, entrada e recuperação por e-mail no Supabase real e no app instalado. Em 11/12/2026, as configurações públicas confirmaram que e-mail e Google estão habilitados e que o cadastro exige confirmação. Conferir as URLs de retorno e o SMTP, enviar os e-mails para uma conta de teste e validar o retorno no navegador e no aparelho.
+
 - [x] Corrigir o procedimento de inicialização da demonstração no Windows. Em 10/12/2026, a cópia local com caminho completo instalou 445 dependências pelo bun.lock, incluindo Nitro. A vitrine, o perfil Café da Esquina e Minha conta responderam HTTP 200 na porta 5197.
 
 - [x] Abrir Minha conta do comprador após o login, sem aguardar a consulta de função administrativa, e identificar a indisponibilidade do formulário de nome e endereço. Em 09/12/2026, passaram TypeScript e 102 testes de interface. O Chrome com Supabase simulado mostrou a conta ativa e Favoritos enquanto a consulta administrativa estava pendente. A aprovação continua reservada às lojas.
@@ -16,7 +53,7 @@
 - [x] Permitir data e hora opcionais para encerrar a promoção no horário de Brasília. Em 09/12/2026, passaram TypeScript, 97 testes de interface e 34 testes de banco. Os 19 testes direcionados passaram após o ajuste final do formulário. O Chrome, com oferta simulada, confirmou que o selo sumiu e a vitrine voltou ao preço normal sem recarregar, mantendo o produto ativo. A aba Promo retirou a oferta vencida. O banco confirmou preço normal para novas reservas e conservação do preço das reservas anteriores.
 - [ ] Aplicar a [migração de expiração de promoções](../supabase/migrations/202612090004_storepromo_promotion_expiry.sql) no Supabase do StorePromo e verificar uma promoção real com prazo. Em 10/12/2026, a API retornou `42703` para `promotion_expires_at`.
 
-- [x] Exibir em Favoritos as contas Google que o comprador escolheu lembrar em Minha conta. Em 10/12/2026, os 117 testes confirmaram consentimento, remoção e seleção da conta nas duas coleções. O Chrome em 344 px confirmou a posição da lista e a entrega ao Google da sugestão de conta com e-mail fictício. A conclusão com uma conta real segue pendente.
+- [x] Exibir em Favoritos as contas Google que o comprador escolheu lembrar em Minha conta. Em 10/12/2026, os 117 testes confirmaram consentimento, remoção e seleção da conta nas duas coleções. O Chrome em 344 px confirmou a posição da lista e a entrega ao Google da sugestão de conta com e-mail fictício. Em 11/12/2026, os 14 testes de login passaram com o rótulo “lembrar essa conta”. A conclusão com uma conta real segue pendente.
 
 - [x] Reunir lojas e produtos salvos na página Favoritos, com duas coleções e um único atalho em Minha conta. Em 09/12/2026, passaram TypeScript e 95 testes de interface. O Chrome em 320 px confirmou o destaque da coleção ativa, a separação entre uma loja e um produto favoritados e a persistência após recarregar.
 
@@ -55,7 +92,7 @@
 
 - [x] Exibir Sair no topo de Minha conta. Em 09/12/2026, passaram TypeScript e 35 testes de interface. O Chrome verificou a visibilidade em 390 px e o retorno para o Início na demonstração. A verificação com sessão real segue na homologação de autenticação.
 
-- [x] Exibir na aba Promo apenas produtos elegíveis com desconto ou selo de promoção vigente, inclusive nas recomendações do Jarvis. Em 09/12/2026, passaram TypeScript e 90 testes de interface, incluindo exclusão de itens esgotados, de preço normal e de selos vencidos, além do aviso sem ofertas. A prévia mostrou apenas o café com desconto na Promo e manteve o item de preço normal no Início.
+- [x] Exibir na aba Promo apenas produtos elegíveis com desconto ou selo de promoção vigente, inclusive nas recomendações de produtos. Em 09/12/2026, passaram TypeScript e 90 testes de interface, incluindo exclusão de itens esgotados, de preço normal e de selos vencidos, além do aviso sem ofertas. A prévia mostrou apenas o café com desconto na Promo e manteve o item de preço normal no Início.
 
 - [x] Criar um rodapé opaco para a barra inferior do comprador. Em 09/12/2026, o Chrome confirmou que a faixa cobre a borda inferior da vitrine em 344, 390 e 1280 px, nos temas claro e escuro, e que o link final fica acessível ao rolar. A Promo manteve a barra flutuante e as margens de 8 px.
 
@@ -63,9 +100,7 @@
 
 - [x] Renomear For You para Promo, redirecionar `/for-you` para `/promo` e compactar a navegação inferior do comprador e os cartões do feed. Em 09/12/2026, passaram TypeScript e 89 testes de interface. A prévia demonstrativa respondeu HTTP 200 em `/` e `/promo` e redirecionou `/for-you` com HTTP 307. No Chrome em 320, 390 e 1280 px, a barra mediu 50 px, os links mantiveram 44 px de altura e o botão de compra ficou acima da navegação, sem rolagem horizontal.
 
-- [x] Preparar o commit `subindo jarvis e ajustes` em 08/12/2026. Revisados os arquivos pendentes e os commits locais. `git diff --check origin/main` passou, e a lista de arquivos ficou sem configurações locais ou dependências instaladas.
-
-- [x] Mostrar indicações do Jarvis somente no For You e até 20 publicações em ordem decrescente de publicação no Início. Em 08/12/2026, passaram TypeScript, 89 testes de interface e 30 testes de banco. Os testes confirmaram a consulta automática a cada 30 segundos com a página ativa, a entrada de um item novo, a republicação e a exclusão de rascunhos da consulta pública. As duas rotas responderam HTTP 200 na prévia.
+- [x] Mostrar indicações de produtos somente no For You e até 20 publicações em ordem decrescente de publicação no Início. Em 08/12/2026, passaram TypeScript, 89 testes de interface e 30 testes de banco. Os testes confirmaram a consulta automática a cada 30 segundos com a página ativa, a entrada de um item novo, a republicação e a exclusão de rascunhos da consulta pública. As duas rotas responderam HTTP 200 na prévia.
 - [ ] Aplicar a [migração da data de publicação](../supabase/migrations/202612080004_storepromo_product_publication.sql) no Supabase conectado e homologar uma publicação real na primeira posição do Início. Em 10/12/2026, a API retornou `42703` para `published_at`.
 
 - [x] Mostrar no painel do lojista quando um produto ativo aguarda a aprovação da loja ou pertence a uma loja suspensa. Em 09/12/2026, passaram TypeScript e 110 testes de interface, incluindo os estados aprovada, pendente, suspensa e produto em rascunho.
@@ -86,13 +121,13 @@
 
 - [x] Adicionar a página For You ao menu do comprador, com rolagem vertical e promoções agrupadas por loja. Em 08/12/2026, passaram TypeScript, 88 testes e o build demonstrativo. O teste conferiu duas lojas, ofertas disponíveis e a exclusão de itens esgotados, sem desconto ou com selo vencido. A rota `/for-you` respondeu HTTP 200 com o menu ativo e o link para o produto na prévia.
 
-- [x] Recomendar produtos na seção Para você com Jarvis. Em 08/12/2026, passaram TypeScript, 87 testes de interface e integração simulada e o build demonstrativo. Os testes conferiram ofertas, preferência por categoria na sessão da aba, limpeza da preferência, produtos esgotados e uso da busca. A vitrine demonstrativa respondeu HTTP 200 na porta 5197 com a seção Jarvis.
+- [x] Recomendar produtos na seção Para você. Em 08/12/2026, passaram TypeScript, 87 testes de interface e integração simulada e o build demonstrativo. Os testes conferiram ofertas, preferência por categoria na sessão da aba, limpeza da preferência, produtos esgotados e uso da busca. A vitrine demonstrativa respondeu HTTP 200 na porta 5197 com as recomendações de produtos.
 
 - [x] Instalar as dependências no checkout local do StorePromo. Em 08/12/2026, Node.js 22.23.2 e Bun 1.4.5 instalaram 445 pacotes com `--frozen-lockfile`. Passaram TypeScript, 86 testes de interface e integração simulada, 29 testes de banco e o build demonstrativo.
 
 Manter a navegação inferior e os cartões translúcidos do StorePromo com tema claro próprio e opção de tema escuro.
 
-- [x] Aplicar o visual do Giro+ à vitrine, à lista de lojas e à área do lojista. Em 04/12/2026, TypeScript, build e 37 testes de interface passaram. O preview respondeu HTTP 200 nas quatro telas e serviu o CSS. O navegador integrado do VS Code exibiu a vitrine e os atalhos Início, Lojas e Lojista.
+- [x] Aplicar a identidade visual à vitrine, à lista de lojas e à área do lojista. Em 04/12/2026, TypeScript, build e 37 testes de interface passaram. O preview respondeu HTTP 200 nas quatro telas e serviu o CSS. O navegador integrado do VS Code exibiu a vitrine e os atalhos Início, Lojas e Lojista.
 - [x] Reformular o StorePromo com fundo claro, painéis translúcidos, navegação flutuante e preços destacados na vitrine. Passaram TypeScript, 76 testes de interface e o build demonstrativo. Em 07/12/2026, o Chrome conferiu a vitrine em 390 e 1280 px, o preço acima da navegação no celular e a persistência do tema escuro após recarregar. A prévia também exibiu Lojas, o perfil público de uma loja, Minha conta, Área do lojista e Administração sem rolagem horizontal em 390 px.
 - [x] Combinar cartões claros de catálogo com degradê azul para ofertas, preço em destaque e botões alinhados de acesso à loja. Em 07/12/2026, passaram TypeScript, 76 testes de interface e o build demonstrativo. O Chrome conferiu a grade em 390 e 1280 px, botões com área de toque de pelo menos 44 px, tema escuro e separação dos itens esgotados. As prévias do computador e da rede local passaram a servir o mesmo layout.
 - [x] Aplicar o degradê de azul-marinho a turquesa ao fundo de todo o StorePromo e ajustar os textos que ficam sobre ele. Em 07/12/2026, passaram TypeScript, 76 testes de interface e o build demonstrativo. O Chrome conferiu o fundo, os títulos, os cartões e o modo escuro em 390 e 1280 px.
@@ -103,8 +138,8 @@ Manter a navegação inferior e os cartões translúcidos do StorePromo com tema
 
 - [x] Definir a proposta do marketplace e as regras iniciais de catálogo, checkout, entrega, retirada, promoções e comissão. Em 04/12/2026, a proposta foi revisada com base na estrutura atual de React, TanStack Start e Supabase e na documentação oficial de split dos provedores.
 - [x] Disponibilizar a vitrine demonstrativa localmente na raiz, com busca, filtros de retirada e entrega e perfil público compartilhável. Em 04/12/2026, o preview local respondeu HTTP 200 nas rotas da vitrine, da loja e de `/vender` e entregou a imagem WebP. Os testes de interface conferiram busca, filtros combinados e a lista de produtos de cada loja.
-- [x] Implementar a primeira versão do cadastro da loja e do catálogo de lojista, com link de acesso por e-mail, foto, descrição, preço, estoque e publicação. O banco descartável verificou cadastros pendentes, publicação, visibilidade de visitantes, isolamento entre contas e políticas de upload. O aplicativo anterior continua disponível em `/giro`. O TypeScript, o build de produção, 36 testes de interface e 20 testes de banco passaram.
-- [x] Separar comprador (`/`, `/lojas`, `/conta`), lojista (`/vender`) e administração (`/admin`), com navegações próprias e o tema do Giro+. Em 04/12/2026, o preview verificou as rotas e a navegação. Os 38 testes de interface passaram.
+- [x] Implementar a primeira versão do cadastro da loja e do catálogo de lojista, com link de acesso por e-mail, foto, descrição, preço, estoque e publicação. O banco descartável verificou cadastros pendentes, publicação, visibilidade de visitantes, isolamento entre contas e políticas de upload. O TypeScript, o build de produção, 36 testes de interface e 20 testes de banco passaram.
+- [x] Separar comprador (`/`, `/lojas`, `/conta`), lojista (`/vender`) e administração (`/admin`), com navegações próprias e tema próprio. Em 04/12/2026, o preview verificou as rotas e a navegação. Os 38 testes de interface passaram.
 - [x] Implementar aprovação, suspensão e reativação de lojas no painel administrativo, com registro da decisão. O PostgreSQL descartável confirmou que visitantes, compradores e lojistas comuns não podem revisar cadastros e que a suspensão remove a loja e os produtos da vitrine. A suíte de banco passou com 20 testes.
 - [x] Implementar o painel administrativo com indicadores da vitrine, fila de lojas, equipe, permissões e regras de comissão por loja. O PostgreSQL descartável confirmou os limites de Administrador principal, Operações e Analista, a herança da regra padrão, a rejeição de edições antigas e os registros de alterações. Passaram 47 testes de interface e 21 de banco.
 - [x] Editar a comissão da plataforma em Administração → Lojas → Configurar loja, digitando de 0% a 100% com até duas casas decimais. Em 08/12/2026, passaram TypeScript e os 78 testes de interface, incluindo 0%, decimais com vírgula e ponto, rejeição de valor acima de 100%, salvamento após confirmação e isolamento entre lojas. A prévia conectada serviu o campo atualizado.
@@ -188,169 +223,3 @@ Manter a navegação inferior e os cartões translúcidos do StorePromo com tema
 - [Mercado Pago: split 1:1](https://www.mercadopago.com.br/developers/pt/docs/split-payments/split-1-1/integration-configuration/integrate-marketplace)
 - [Asaas: checkout com split](https://docs.asaas.com/docs/checkout-com-split-de-pagamento)
 - [Pagar.me: recebedores](https://docs.pagar.me/reference/recebedores-1) e [regras de split](https://docs.pagar.me/reference/split-1)
-
-# Histórico do Giro+
-
-Atualize este arquivo na mesma alteração que concluir uma tarefa. Marque `[x]` depois de verificar o resultado e registre a data e a evidência nas verificações. Para tarefas pendentes, registre o bloqueio junto do item quando houver. Use o ambiente associado à tarefa ao registrar o resultado.
-
-## Ordem para seguir
-
-1. Fazer um login real de leitor e outro de administrador. Homologar a central de notificações, uma ocorrência e um anúncio com as funções já disponíveis no Supabase usado pelo Giro+.
-2. Preparar conteúdo real, o commit de lançamento e a hospedagem.
-3. Repetir os testes no domínio HTTPS antes de abrir ao público.
-
-## 1. Ambiente local
-
-- [x] Documentar instalação, inicialização e comandos de validação para PowerShell no [README](../README.md).
-- [x] Atualizar dependências e lockfile e registrar as exceções de compatibilidade.
-- [x] Reproduzir a instalação com o lockfile e rodar testes, TypeScript e build.
-- [ ] Regularizar o lint. A execução apontou formatação preexistente, principalmente CRLF, e quatro ocorrências nas novas regras de React Hooks.
-- [x] Abrir a página inicial e validar o redirecionamento de visitante em execução local.
-
-## 2. Preparar o ambiente independente
-
-- [x] Substituir a configuração de build e o cliente de autenticação vinculados ao Lovable.
-- [x] Preparar o comando para aplicar o esquema e conteúdo demonstrativo a um Supabase novo.
-- [x] Registrar a URL do novo projeto Supabase em `.env.local`.
-- [x] Configurar e verificar a chave pública do novo projeto.
-- [x] Aplicar o esquema inicial no Supabase independente e verificar as consultas públicas.
-- [ ] Inventariar canais, notícias, usuários e uploads antigos. Recuperar os dados se houver um backup aprovado para importação.
-- [ ] Configurar Google OAuth no Supabase e no Google Cloud. Confirmar o retorno local para `/entrar`.
-- [ ] Preparar contas de teste com papéis de leitor, editor e administrador.
-
-## 3. Homologar os fluxos
-
-- [x] Exibir uma central de notificações no sino com alertas no app mediante escolha da conta, preferências em Configurações e marcação de leitura. Verificado em TypeScript, interface e PGlite.
-- [x] Adicionar Anúncios em Funções com vídeo vertical de até 90 segundos, tempo máximo na tela de 30, 60 ou 90 segundos, agendamento em formato brasileiro, pausa e limite diário por navegador.
-- [x] Direcionar administradores à Caixa de atendimento para responder às conversas abertas pelo leitor. Verificado em testes de interface e PGlite.
-- [x] Exibir Início e Funções na barra do administrador, com atalhos para as ferramentas e uma página exclusiva de Nova postagem. Validado em testes de navegação, permissões e TypeScript.
-- [x] Priorizar indicadores de audiência e saúde editorial no painel com gráficos, filtros e exportação CSV. Validado com TypeScript, testes de interface, PGlite e build.
-- [x] Exportar as métricas agregadas para CSV no painel administrativo, com os filtros de período e canal. Validado com TypeScript, testes e o módulo servido pelo Vite.
-- [x] Exibir Adicionar foto ou Trocar foto no Perfil e oferecer prévia, recorte e salvamento. Verificado nos testes de interface e na cópia local.
-- [x] Exibir quem enviou a ocorrência na fila de revisão e oferecer uma nota privada ao autor, disponível em Meus envios. TypeScript, interface e PGlite passaram.
-- [x] Oferecer acesso a Métricas para administradores e implementar o aviso visual de ocorrências não lidas. Testes locais, TypeScript e PGlite passaram.
-- [x] Adicionar o botão Urgência, envio autenticado com foto ou vídeo, fila por canal, edição editorial e decisão de publicação. Verificado em testes de interface, PGlite, TypeScript e build.
-- [x] Aplicar o efeito Liquid Glass aos cartões e à navegação. Conferido no Chrome em tema escuro, com TypeScript, testes de interface e build aprovados.
-- [ ] Completar a revisão visual do Liquid Glass no tema claro e em viewport móvel.
-- [x] Adicionar tags de interesse no perfil, ordenar o Para você por relevância e exigir tags na publicação administrativa. Verificado em testes de interface, banco local, TypeScript e build.
-- [ ] Confirmar até cinco prévias globais para visitantes e a exigência de login nas rotas protegidas.
-- [ ] Validar entrada pelo Google, redirecionamento para Início → Últimas, ação de seguir pendente e saída da conta.
-- [ ] Testar canais, busca, abas Últimas e Para você, rolagem, curtidas, notícias salvas, compartilhamento e notificações.
-- [ ] Validar edição de perfil, recorte e persistência de avatar, remoção de foto e privacidade do perfil público.
-- [ ] Validar comentários, respostas, edição e exclusão pelo autor, denúncia e moderação.
-- [ ] Validar atendimento entre leitor e equipe, status de leitura e isolamento de conversas.
-- [ ] Validar permissões de editor e administrador, acesso às métricas e coerência dos dados nas telas.
-- [ ] Revisar os fluxos principais em desktop e celular e conferir estados de carregamento, vazio e erro.
-
-## 4. Preparar o lançamento em produção
-
-### 4.1 Banco e armazenamento
-
-O SQL Editor confirmou a atualização de leituras, notas, atendimento e notificações. Na checagem da API em 02/12/2026, o histórico, a revisão de ocorrências e a central de notificações passaram a responder `42501` para visitante, confirmando que os endpoints estão presentes e exigem autenticação. A homologação com contas reais segue pendente.
-
-- [ ] Confirmar qual projeto Supabase receberá o tráfego público e se haverá ambiente separado de homologação. Preparar backup e registrar como recuperar o banco e os arquivos do Storage antes de aplicar migrações.
-- [ ] Conferir o histórico e aplicar as migrações pendentes na ordem do [script de migração](../scripts/migrate.mjs). Se for usado um projeto Supabase novo, seguir o bootstrap descrito no [README](../README.md).
-- [x] Aplicar a [migração de leituras de ocorrências](../supabase/migrations/202612020001_giro_occurrence_reads.sql). O SQL Editor retornou `leituras = true`.
-- [x] Aplicar a [migração de notas privadas](../supabase/migrations/202612020002_giro_occurrence_notes.sql). O SQL Editor retornou `notas = true` e a API reconheceu o histórico e a lista de revisão.
-- [ ] Conferir o histórico de aplicação das [tags](../supabase/migrations/202612010001_giro_topic_feed.sql), das [ocorrências](../supabase/migrations/202612010002_giro_occurrences.sql) e da [visão de métricas](../supabase/migrations/202612020003_giro_metrics_overview.sql) no projeto que será publicado.
-- [ ] Confirmar que `giro-occurrences` e `giro-ads` são privados e que `avatars` permite alterar apenas a foto da própria conta. Fazer uploads reais e conferir que uma conta de fora do canal não acessa a mídia privada.
-
-### 4.2 Login e permissões
-
-- [ ] Confirmar que existe uma conta administradora da operação e preparar contas de teste de leitor, editor e responsável por canal. Usar uma conta de fora do canal no teste de isolamento.
-- [ ] Conferir Início e Funções na barra com uma conta real de administrador e confirmar que Nova postagem abre o formulário. Verificar o menu e o bloqueio das páginas com um editor.
-- [ ] Definir os responsáveis pelos canais que entrarão no ar e confirmar o acesso de cada um à fila correspondente. Registrar quem pode conceder ou retirar acesso administrativo.
-- [ ] Configurar o endereço público como **Site URL** no Supabase Auth e incluir a URL HTTPS completa com `/entrar` em **Redirect URLs**.
-- [ ] Conferir o callback do Supabase no Google Cloud e validar o login com um usuário do público da estreia, inclusive fora da lista de testes se a estreia for aberta. Confirmar se o erro 500 do Google se repete no fluxo completo.
-- [ ] Confirmar login, saída da conta e redirecionamento para Início → Últimas no domínio público. Verificar que leitor não consegue abrir Métricas ou publicar.
-
-### 4.3 Homologar os fluxos que dependem do Supabase real
-
-- [x] Aplicar [a migração de notificações](../supabase/migrations/202612020006_giro_notifications.sql). O SQL Editor retornou `notificacoes = true` e a API reconheceu a central.
-- [ ] Testar o aceite e a recusa no primeiro login, a preferência em Configurações, o aviso no sino e a privacidade com duas contas reais.
-- [ ] Conferir o histórico da [migração de anúncios](../supabase/migrations/202612020005_giro_sponsored_ads.sql) no projeto de destino. Confirmar com arquivos MP4 ou WebM, incluindo um vídeo abaixo de 30 segundos, que duas campanhas alternam, respeitam horário e limite diário, fecham imediatamente e reaparecem após dez minutos sem rolar. Conferir a exibição ampliada sem moldura e a rotação ao abrir ou voltar do segundo plano em desktop e celular.
-- [x] Aplicar [a migração do atendimento](../supabase/migrations/202612020004_giro_admin_support_replies.sql). O SQL Editor retornou `atendimento = true`.
-- [ ] Testar o envio inicial com leitor e a resposta com administrador no Supabase real.
-- [x] Sincronizar a interface de ocorrências com a cópia local do Giro+ e conferir o botão Urgência na página servida.
-- [ ] Enviar uma ocorrência como leitor com foto e repetir o teste com vídeo. Conferir o canal de destino e o acesso ao anexo na revisão.
-- [ ] Confirmar que o botão Urgência sinaliza uma ocorrência nova para o administrador e que abrir o relato encerra o aviso somente para aquela conta. Conferir que o relato continua pendente na fila.
-- [ ] Corrigir a matéria, ajustar título e resumo, selecionar tags e publicar num canal autorizado. Depois, repetir com outro relato e testar a recusa.
-- [ ] Enviar uma nota privada antes ou depois da avaliação e confirmar que o autor a recebe em **Meus envios**. Testar com uma terceira conta que não deve ter acesso ao relato nem à nota.
-- [ ] Publicar uma notícia diretamente pela administração e confirmar que o banco exige tags. Conferir se escolher tags no Perfil muda a ordem da aba **Para você**.
-- [ ] Trocar e remover uma foto de perfil e confirmar a persistência após atualizar a página.
-- [ ] Abrir **Métricas** como administrador, comparar um período com dados conhecidos e conferir gráficos, filtro de canal e CSV com o mesmo período. Confirmar que o CSV contém os agregados e exclui a lista individual de leitores.
-- [ ] Concluir os demais testes de homologação da seção 3, incluindo as prévias de visitante, moderação, atendimento e navegação em celular. Corrigir falhas e repetir os cenários afetados.
-- [ ] Testar em rede lenta e durante falhas temporárias: upload interrompido, vídeo indisponível, sessão vencida e tentativa repetida de publicar. Confirmar que a interface informa o problema e evita duplicar postagens.
-- [ ] Conferir teclado, foco e contraste nos fluxos de login, anúncio, envio de ocorrência e publicação. Confirmar que o vídeo pode ser fechado em telas pequenas e que o aviso visual respeita a preferência de movimento reduzido.
-- [ ] Conferir como são tratados envios repetidos de ocorrências, comentários, denúncias e mensagens. Verificar os limites e o fluxo de moderação antes de abrir o cadastro ao público.
-
-### 4.4 Preparar o conteúdo e a operação editorial
-
-- [ ] Definir quais canais vão estrear e revisar seus nomes, descrições e responsáveis.
-- [ ] Preparar notícias reais com título, resumo, matéria, tags e créditos quando aplicáveis. Conferir a página inicial e revisar a presença de exemplos na versão pública.
-- [ ] Decidir se dados antigos precisam ser recuperados para a estreia. Se forem necessários, validar a importação e conferir os registros importados antes da abertura.
-- [ ] Publicar os textos de privacidade e uso do app, incluindo o tratamento das fotos, dos vídeos, das notas privadas e dos dados coletados nas métricas. Definir o canal de suporte e quem atende ocorrências e denúncias.
-- [ ] Separar as contas e os dados usados na homologação do conteúdo editorial de lançamento. Na verificação de 02/12/2026, as cinco prévias públicas ainda eram demonstrativas.
-- [ ] Definir como o leitor solicita correção ou exclusão da conta e o que acontece com fotos, vídeos, comentários e notas privadas nesses casos.
-- [ ] Conferir autorização de uso dos vídeos de patrocinadores, identificação da publicidade, encerramento das campanhas e destino de pedidos de pausa. Definir como prestar contas das exibições se isso fizer parte da contratação.
-
-### 4.5 Preparar e publicar a versão do app
-
-- [x] Revisar os arquivos de código, testes, documentação e migrações que entram no commit local do Giro+.
-- [ ] Confirmar que a versão chegou ao repositório remoto.
-- [ ] Escolher uma hospedagem para o servidor Nitro em Node.js 22. Configurar o domínio HTTPS e as variáveis públicas do Supabase no build. Guardar credenciais administrativas nos painéis dos provedores ou em configuração local ignorada pelo Git.
-- [ ] Reproduzir a instalação com o lockfile e rodar os testes, TypeScript, lint e build a partir do commit candidato. Corrigir erros que possam afetar a execução. Usar os comandos do [README](../README.md).
-- [ ] Iniciar o build de produção com `node .output/server/index.mjs` em um ambiente de teste e validar página inicial, login e rotas protegidas.
-- [ ] Registrar o commit anterior, a forma de restaurar o app e o procedimento de recuperação do banco antes de publicar. Verificar se a equipe consegue recuperar o backup em um ambiente separado.
-- [ ] Configurar checagem da URL, logs de falhas e alertas para a equipe responsável. Conferir uso de armazenamento e tráfego de vídeo para acompanhar o custo depois da estreia.
-- [ ] Publicar o commit homologado e registrar o domínio, o commit e o horário da publicação.
-- [ ] Na URL publicada, confirmar que visitantes recebem até cinco prévias, que o login retorna ao Giro+ e que uma conta administradora consegue revisar ocorrências e exportar métricas. Fazer a checagem em desktop e celular.
-
-### 4.6 Acompanhar as primeiras horas de produção
-
-- [ ] Conferir os logs do servidor e do Supabase após a publicação, com atenção a falhas de login, upload, feed e exportação.
-- [ ] Confirmar que a equipe recebe ocorrências novas e que a atividade passa a aparecer nas métricas.
-- [ ] Registrar falhas observadas, decisões e correções. Se um fluxo essencial deixar de funcionar, usar o procedimento de reversão e repetir os testes após estabilizar.
-
-## Verificações
-
-- 02/12/2026 — Revisada a lista de arquivos para o commit local. O conjunto inclui o código do Giro+, as migrações, os testes e o checklist. A confirmação no repositório remoto permanece pendente.
-- 02/12/2026 — O SQL Editor retornou `true` para leituras, notas, atendimento e notificações. A API confirmou a presença dos endpoints do histórico, da revisão e da central com o código `42501` para visitante. As rotas locais de ocorrências e notificações responderam HTTP 200.
-- 02/12/2026 — Após o SQL Editor informar `Success. No rows returned`, a API do projeto Giro+ ainda retornou `PGRST202` para histórico, revisão de ocorrências e notificações. A aplicação integral do SQL segue sem confirmação.
-- 02/12/2026 — A API reconheceu a visão de métricas e anunciou uma campanha ativa. Histórico de ocorrências e notificações retornaram `PGRST202`. As cinco prévias ainda eram demonstrativas. O SQL conjunto para leituras, notas, atendimento e notificações passou duas vezes em PGlite e confirmou as quatro funções. A versão atual passou nos 34 testes de interface, TypeScript, suíte de banco em memória e build Nitro. A aplicação no Supabase real continua pendente.
-- 02/12/2026 — Após um erro 500 exibido pelo Google, a verificação sem autenticação confirmou o `/entrar` local em HTTP 200, o redirecionamento do Supabase para o Google com o callback esperado e o redirecionamento do Google à etapa de identificação. O login completo com conta real segue pendente.
-- 02/12/2026 — A central substituiu o atalho de contato no sino. PGlite confirmou aceite e recusa, leitura e isolamento de respostas e ocorrências. TypeScript e 34 testes passaram. O servidor local entregou a central e o pedido de consentimento.
-- 02/12/2026 — Atualizada a orientação do formulário de ocorrências. O Vite serviu a nova frase na cópia local.
-- 02/12/2026 — Após confirmar o login, o Giro+ passou a abrir Início → Últimas. TypeScript e 32 testes passaram, incluindo o caso em que Configurações era a última tela e a falha ao seguir um canal. O Vite serviu o retorno atualizado. O teste com login Google real segue pendente.
-- 02/12/2026 — O Giro+ passou a tentar exibir um anúncio também ao voltar do segundo plano. Seis testes de anúncios passaram, incluindo a alternância na volta e o bloqueio após atingir o limite diário. A cópia local entregou o módulo atualizado.
-- 02/12/2026 — O anúncio foi ampliado para o maior vídeo 9:16 que cabe no visor, com o botão Fechar sobre a imagem e sem moldura. Os cinco testes de anúncios passaram, e o Vite entregou o CSS atualizado. A revisão visual com vídeo real segue pendente.
-- 02/12/2026 — Anúncios passaram a aceitar vídeos de menos de 30 segundos e até 90 segundos. A interface fecha ao fim de um vídeo curto e usa data DD/MM/AAAA e horário de 24 horas. TypeScript e 30 testes passaram. O servidor local entregou o formulário atualizado.
-- 02/12/2026 — Anúncios: o PGlite confirmou gestão exclusiva de administradores, vídeo privado antes da ativação e disponibilidade somente no período. Os testes de interface confirmaram rotação, limite diário, fechamento, reinício do intervalo ao rolar e encerramento por duração. TypeScript, 27 testes e o build Nitro passaram. As rotas e o módulo de exibição responderam no app local.
-- 02/12/2026 — Os testes confirmaram o atalho Caixa de atendimento, o redirecionamento de administradores e a abertura da conversa como leitor. O PGlite confirmou que a mensagem administrativa exige uma conversa existente. TypeScript e 25 testes de interface passaram. As rotas atualizadas responderam HTTP 200 localmente.
-- 02/12/2026 — O menu administrativo passou a ter Início e Funções. Os testes confirmaram os atalhos, o formulário em Nova postagem e o bloqueio para editores. TypeScript e 24 testes passaram. As rotas novas responderam HTTP 200 no servidor local.
-- 02/12/2026 — O checklist de produção foi detalhado com as migrações conferidas no repositório, os testes com contas reais, o conteúdo de estreia, a publicação e a reversão. As pendências de homologação e produção foram preservadas.
-- 02/12/2026 — Revisão de prontidão: no Supabase configurado, as RPCs de tags, ocorrências e visão de métricas foram reconhecidas e negaram acesso anônimo. As RPCs de leitura e histórico de ocorrências responderam `PGRST202`. O OAuth encaminhou ao Google. A API exibiu cinco prévias demonstrativas e proibiu consultar o corpo das notícias como visitante. A versão atual do app contém mudanças locais pendentes de commit.
-- 02/12/2026 — Durante o diagnóstico do painel, a API do projeto configurado reconheceu `giro_metrics`, mas respondeu `PGRST202` para `giro_metrics_overview`. O app local respondeu HTTP 200. A ativação remota do painel segue pendente.
-- 02/12/2026 — O painel ganhou tendências de atividade e saldo de seguidores, recorrência, comparação com período anterior e saúde editorial. O PGlite confirmou permissões de administrador, filtros, contagens únicas, histórico ausente, exclusão de publicações demonstrativas e duração até avaliação. TypeScript, 21 testes de interface e build Nitro passaram. O servidor local entregou os módulos dos gráficos.
-- 02/12/2026 — O CSV de métricas preservou filtros, acentos, campos com separadores e valores numéricos. O teste também confirmou que textos não viram fórmulas. TypeScript e 21 testes passaram. O Vite serviu o botão e o exportador na cópia local. O download com uma conta real segue pendente.
-- 02/12/2026 — O teste do editor confirmou o botão Trocar foto, a abertura do seletor, a prévia e o envio do recorte ao fluxo de salvamento. TypeScript e 20 testes de interface passaram. O Vite serviu o editor atualizado. A persistência com uma conta real segue pendente.
-- 02/12/2026 — O PGlite confirmou o acesso ao nome do autor por responsáveis autorizados, o bloqueio de notas de outro canal, o envio após a decisão e a entrega no histórico da conta autora. Os 19 testes de interface e o TypeScript passaram. A cópia local serviu a rota e o formulário atualizados.
-- 02/12/2026 — O PGlite confirmou que marcar uma ocorrência como lida afeta apenas o responsável que a abriu, mantém o relato pendente e recusa leituras fora do canal autorizado. Os 19 testes de interface e o TypeScript passaram. A cópia local serviu o estilo do aviso e manteve Métricas fora da navegação de visitantes.
-- 02/12/2026 — A API do Supabase respondeu `42501` às chamadas de visitante para `giro_topic_tags` e `giro_occurrence_summary`, confirmando que os endpoints são reconhecidos e exigem autenticação. A cópia local recebeu os arquivos de tags e administração, manteve o botão Urgência e passou no TypeScript.
-- 02/12/2026 — Verificado em PGlite o SQL de ativação conjunta de tags e ocorrências. As duas execuções criaram as funções e o bucket privado e registraram exatamente duas migrações. A aplicação no Supabase remoto continua pendente.
-- 02/12/2026 — A cópia local passou a servir o botão Urgência com a cor de destaque e a rota `/ocorrencias`. A tela de ocorrências informa quando o recurso ainda depende da configuração do Supabase.
-- 01/12/2026 — Ocorrências: 19 testes de interface, 14 cenários em PGlite, TypeScript e build Nitro aprovados. O banco descartável confirmou o isolamento por canal, a privacidade do arquivo até aprovação, a recusa e a publicação no canal escolhido com tags e destaque configuráveis.
-- 01/12/2026 — Liquid Glass: Vite entregou os estilos novos na cópia local, e o Chrome exibiu os cartões de notícias, o cabeçalho e a navegação flutuante em tema escuro. TypeScript, 17 testes de interface e build Nitro passaram.
-- 01/12/2026 — Tags e publicação: 17 testes de interface, 13 cenários em PGlite, TypeScript e build Nitro aprovados. No banco descartável, a nova migração foi reaplicada, publicações sem tags foram recusadas e o feed ordenou e paginou por interesses privados sem perder notícias dos canais seguidos.
-- 01/12/2026 — README centralizou os comandos para Windows e passou a apontar para este checklist.
-
-- 01/12/2026 — Atualizadas dependências usadas em execução e desenvolvimento, com lockfile gerado pelo Bun 1.4.5. A atualização incluiu Vite 8.4, Vitest 5, React 19.3, Recharts 3 e DayPicker 10. O TypeScript ficou em 6.0.3 porque o typescript-eslint ainda não aceita o 7. Os tipos do Node permaneceram na série 22, a mesma do runtime testado. O filtro de 24 horas do Bun adiou versões recém-publicadas de lucide-react e tailwind-merge.
-- 01/12/2026 — Instalação congelada em cópia local com Node.js 22.23.2. Passaram 16 testes de interface, 12 cenários no PostgreSQL local, TypeScript e build de produção.
-- 01/12/2026 — Chrome com telas de 1440 e 390 px. A página inicial exibiu cinco prévias e `/canais` encaminhou o visitante a `/entrar` nos dois tamanhos. O backend atual respondeu ao feed público. O início do OAuth retornou HTTP 400 por falta do segredo do Google.
-- 01/12/2026 — O Bun deixou 19 pacotes sem instalar em `E:` com erros `ENOENT`. A instalação congelada completou 462 pacotes em `%LOCALAPPDATA%\Giro+-Dev`. O servidor nessa pasta respondeu em `127.0.0.1:5173`, com cinco prévias e redirecionamento de canais para login no Chrome em desktop e celular. O README passou a indicar a cópia local como procedimento do projeto.
-- 01/12/2026 — Confirmado que o aviso de processo duplicado ocorreu enquanto o Giro+ já respondia na porta 5173. O README agora orienta a abrir o endereço antes de iniciar outro processo.
-- 01/12/2026 — Configuração independente preparada com Vite, Nitro e Supabase com PKCE. Validados 16 testes de interface, 12 cenários de banco e TypeScript. Em PostgreSQL descartável, o bootstrap aplicou as três migrações, criou 12 canais e aceitou reexecução sem duplicar dados.
-- 01/12/2026 — Instalação congelada, build Nitro para Node.js e tela de configuração verificados em desenvolvimento e produção.
-- 01/12/2026 — URL do novo Supabase registrada na cópia local. O projeto respondeu ao endpoint de autorização e informou que o provedor Google está desabilitado. A chave pública e a inicialização do esquema continuam pendentes.
-- 01/12/2026 — Chave pública configurada e aceita pelo Supabase. O cliente recebeu PGRST205 ao consultar public.posts. Preparado e validado um SQL de inicialização para aplicar as três migrações em transação no SQL Editor.
-- 01/12/2026 — Supabase independente verificado após o bootstrap. A API retornou 12 canais e cinco prévias de notícias, e bloqueou o corpo completo para visitantes. O aviso em nova execução do SQL confirmou que a proteção contra reaplicação entrou em ação. O Google ainda está desabilitado.

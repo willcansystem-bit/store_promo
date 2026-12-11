@@ -6,14 +6,26 @@ import { isMissingAdminSchema, useStoreAdminRole } from "@/lib/storepromo-admin"
 import { demo } from "@/lib/storepromo";
 import { GoogleAccess, setDemoSignedOut, SignOutButton, useMarketSession } from "./AccountAccess";
 import { MarketFrame } from "./MarketFrame";
+import { EmailAccess, RecoverPassword } from "./EmailAccess";
 import { LoyaltyWallet } from "./LoyaltyWallet";
 import { demoBuyerId } from "@/lib/storepromo-buyer";
 import { BuyerProfile } from "./BuyerProfile";
+import { RememberGoogleAccount } from "./RememberedGoogleAccounts";
 import { BuyerCheckoutOrders, DemoCheckoutOrders } from "./Checkout";
 
 type AddressRegistration = { startAddressRegistration: boolean };
 
-export function BuyerAccount({ startAddressRegistration = false }: Partial<AddressRegistration>) {
+export function BuyerAccount({
+  startAddressRegistration = false,
+  recoverPassword = false,
+}: Partial<AddressRegistration> & { recoverPassword?: boolean }) {
+  if (!demo && recoverPassword) {
+    return (
+      <AccountPage>
+        <RecoverPassword />
+      </AccountPage>
+    );
+  }
   return demo ? (
     <DemoBuyerAccount startAddressRegistration={startAddressRegistration} />
   ) : (
@@ -54,6 +66,10 @@ function AccountPage({ children, action }: { children: ReactNode; action?: React
             {action}
           </div>
           {children}
+          <div className="flex flex-wrap gap-3">
+            <Link to="/privacidade" className="sp-shop-link">Privacidade</Link>
+            {!demo && action && <Link to="/excluir-conta" className="sp-shop-link">Solicitar exclusão da conta</Link>}
+          </div>
           {action && (
             <Link to="/produtos-favoritos" className="sp-shop-link">
               Favoritos
@@ -101,8 +117,10 @@ function BuyerSession({ startAddressRegistration }: AddressRegistration) {
       <GoogleAccess
         path="/conta"
         loginFailed={session.loginFailed}
-        description="Use sua conta Google para acessar sua conta de comprador."
+        emailCallback={session.emailCallback ?? false}
+        description="Entre para acessar sua conta de comprador."
       />
+      <EmailAccess />
     </AccountPage>
   );
 }
@@ -126,6 +144,7 @@ function AccountDestination({
   return (
     <AccountPage action={<SignOutButton />}>
       <p>{user.email}</p>
+      <RememberGoogleAccount user={user} />
       <BuyerProfile buyerId={user.id} startAddressRegistration={startAddressRegistration} />
       <BuyerCheckoutOrders buyerId={user.id} />
       <LoyaltyWallet buyerId={user.id} />

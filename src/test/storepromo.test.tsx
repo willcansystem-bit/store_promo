@@ -6,6 +6,7 @@ import { AdminPanel } from "@/components/storepromo/AdminPanel";
 import { BuyerAccount } from "@/components/storepromo/BuyerAccount";
 import { StoreLocationFields } from "@/components/storepromo/StoreLocationFields";
 import { Seller } from "@/components/storepromo/Seller";
+import { StoreSettings } from "@/components/storepromo/MarketTools";
 import { FavoriteProducts, Marketplace, Promo, StoreDirectory } from "@/components/storepromo/Marketplace";
 
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
@@ -52,15 +53,22 @@ function openMarketplace(storeSlug?: string) {
 }
 
 describe("Vitrine do StorePromo", () => {
-  it("alterna o tema da vitrine de forma independente da preferência editorial", () => {
+  it("alterna e salva o tema da vitrine de forma independente do tema global", () => {
     const root = document.documentElement;
     const initialTheme = root.getAttribute("data-storepromo-theme");
     const initialClass = root.className;
-    const editorialTheme = localStorage.getItem("giro:theme");
     const marketTheme = localStorage.getItem("storepromo:theme");
     root.removeAttribute("data-storepromo-theme");
     try {
-      openMarketplace();
+      const client = new QueryClient();
+      const page = render(
+        <QueryClientProvider client={client}><Marketplace /></QueryClientProvider>,
+      );
+      expect(screen.queryByRole("button", { name: "Alternar tema" })).toBeNull();
+      page.rerender(
+        <QueryClientProvider client={client}><StoreSettings area="buyer" /></QueryClientProvider>,
+      );
+      expect(within(screen.getByRole("banner")).queryByRole("button", { name: "Alternar tema" })).toBeNull();
       const theme = screen.getByRole("button", { name: "Alternar tema" });
       fireEvent.click(theme);
       expect(root).toHaveAttribute("data-storepromo-theme", "dark");
@@ -69,7 +77,6 @@ describe("Vitrine do StorePromo", () => {
       expect(root).toHaveAttribute("data-storepromo-theme", "light");
       expect(localStorage.getItem("storepromo:theme")).toBe("light");
       expect(root.className).toBe(initialClass);
-      expect(localStorage.getItem("giro:theme")).toBe(editorialTheme);
     } finally {
       if (initialTheme === null) root.removeAttribute("data-storepromo-theme");
       else root.setAttribute("data-storepromo-theme", initialTheme);
@@ -97,10 +104,22 @@ describe("Vitrine do StorePromo", () => {
     fireEvent.change(search, { target: { value: "cafe" } });
     const card = screen.getByRole("article");
     expect(within(card).getByText("Café Especial 250 g")).toBeVisible();
-    expect(within(card).getByRole("link", { name: "Café da Esquina" })).toHaveAttribute(
+    expect(within(card).getByRole("link", { name: "Café Especial 250 g" })).toHaveAttribute(
       "href",
       "/lojas/cafe-da-esquina#produto-cafe-250",
     );
+    expect(within(card).queryByText("Café de torra média, com notas de chocolate e caramelo.")).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "Mais informações sobre Café Especial 250 g" }));
+    const details = screen.getByRole("dialog", { name: "Informações de Café Especial 250 g" });
+    expect(within(details).getByText("Café de torra média, com notas de chocolate e caramelo.")).toBeVisible();
+    expect(within(details).getByText("Em grãos · Disponível")).toBeVisible();
+    expect(within(details).getByRole("link", { name: "Café da Esquina" })).toHaveAttribute(
+      "href",
+      "/lojas/cafe-da-esquina#produto-cafe-250",
+    );
+    expect(within(details).getByRole("link", { name: "Conversar com a loja" }))
+      .toHaveAttribute("href", "/mensagens");
+    fireEvent.keyDown(details, { key: "Escape" });
     fireEvent.change(search, { target: { value: "ceramica" } });
     expect(screen.getByRole("status")).toHaveTextContent("Nenhum produto corresponde aos filtros");
   });
@@ -114,7 +133,7 @@ describe("Vitrine do StorePromo", () => {
     expect(soldOut).toHaveTextContent("Sem estoque");
     expect(soldOut).not.toHaveTextContent(/desconto/i);
     expect(soldOut).not.toHaveAttribute("data-offer");
-    expect(screen.getByRole("link", { name: "Casa de Barro" }).closest("article")).not.toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Duo de Xícaras em Cerâmica" }).closest("article")).not.toHaveAttribute(
       "data-offer",
     );
     expect(screen.getByText("17% de desconto").closest("article")).toHaveAttribute("data-offer", "true");
@@ -248,6 +267,9 @@ it("conta curtidas na Promo e salva o produto separadamente pela bandeirinha", a
   const like = within(card).getByRole("button", { name: "Curtir" });
   const bookmark = within(card).getByRole("button", { name: "Favoritar Café Especial 250 g" });
 
+  expect(card.querySelector('a[href="/mensagens"]')).toBeNull();
+  expect(screen.getByRole("banner").querySelector('a[href="/mensagens"]')).toBeVisible();
+  expect(within(card).getByRole("button", { name: "Comentários" })).toBeVisible();
   expect(like).toHaveAccessibleDescription("0 curtidas");
   fireEvent.click(like);
   expect(like).toHaveAccessibleDescription("1 curtida");

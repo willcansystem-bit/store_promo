@@ -1,5 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   ArrowLeft,
@@ -17,25 +16,34 @@ import {
   Utensils,
   Wrench,
   MapPin,
+  Ellipsis,
   Package,
+  Play,
   Search,
   Store as StoreIcon,
   Truck,
 } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { StoreAvatar } from "./StoreAvatar";
+import { RememberedGoogleAccounts } from "./RememberedGoogleAccounts";
 import { MarketFrame } from "./MarketFrame";
 import { useFavorites } from "./useFavorites";
 import { useProductLikes } from "./useProductLikes";
 import { StoreLoyalty } from "./StoreLoyalty";
 import { useCheckoutStore } from "@/lib/storepromo-checkout";
 import { ProductCheckout } from "./Checkout";
+import { ProductVideo } from "./ProductVideo";
 import { ReelActions } from "./ReelActions";
-import { getDemoCatalog, useDemoStores } from "@/lib/storepromo-demo";
-import { brl, demo, readCatalog, searchKey, storeRegion } from "@/lib/storepromo";
+import { brl, demo, productAvailability, searchKey, storeRegion } from "@/lib/storepromo";
+import { isCatalogSchemaMissing, useCatalog } from "./useCatalog";
+import { CartProductAction } from "./CartProductAction";
+import { MessageProductLink } from "./ProductMessages";
+import { MarketLocation, marketCity, useMarketLocation } from "./MarketLocation";
+import { useSoldCounts } from "./useSoldCounts";
 import type { Product, Store } from "@/lib/storepromo";
 import { getDailyPromotionBadge, getProductOffer, nextPromotionDay, productCategories, promotionDay } from "@/lib/storepromo-offers";
 import type { ProductCategory } from "@/lib/storepromo-offers";
-import { recommendProducts } from "@/lib/storepromo-jarvis";
+import { recommendProducts } from "@/lib/storepromo-recommendations";
 
 const filters = [
   { value: "all", label: "Todos", accessibleLabel: "Todos os produtos" },
@@ -56,47 +64,12 @@ const categoryIcons = {
 };
 
 const categoryOptions = Object.keys(productCategories) as ProductCategory[];
-const jarvisPreferenceKey = "storepromo:jarvis-category";
+const recommendationCategoryKey = "storepromo:preferred-category";
 
-function isCatalogSchemaMissing(error: unknown) {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    "code" in error &&
-    (error.code === "PGRST205" || error.code === "42P01")
-  );
-}
-
-function useCatalog(refresh = false) {
-  const examples = useDemoStores();
-  const live = useQuery({
-    queryKey: ["storepromo", "catalog"],
-    queryFn: readCatalog,
-    enabled: !demo,
-    refetchInterval: refresh ? 30_000 : false,
-    retry: (failures, error) => failures < 3 && !isCatalogSchemaMissing(error),
-  });
-  const missingSchema = isCatalogSchemaMissing(live.error);
-  const usingLocalExamples =
-    missingSchema &&
-    !live.data &&
-    typeof window !== "undefined" &&
-    ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
-
-  return {
-    ...live,
-    missingSchema,
-    usingLocalExamples,
-    ...(demo || usingLocalExamples
-      ? { data: getDemoCatalog(examples), isPending: false, isError: false }
-      : {}),
-  };
-}
-
-function saveJarvisPreference(value: ProductCategory | null) {
+function saveRecommendationCategory(value: ProductCategory | null) {
   try {
-    if (value) window.sessionStorage.setItem(jarvisPreferenceKey, value);
-    else window.sessionStorage.removeItem(jarvisPreferenceKey);
+    if (value) window.sessionStorage.setItem(recommendationCategoryKey, value);
+    else window.sessionStorage.removeItem(recommendationCategoryKey);
   } catch {
     // Browsing categories still works when session storage is unavailable.
   }
@@ -148,6 +121,8 @@ export function Marketplace({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersId = useId();
   const catalog = useCatalog(!storeSlug);
+  const city = useMarketLocation();
+  const filteringCity = !storeSlug && (catalog.data?.stores.some((seller) => marketCity(seller) === city) ?? false);
   const clock = usePromotionClock(catalog.data?.products);
   const productFavorites = useFavorites("product");
   const favorites = catalog.usingLocalExamples ? undefined : productFavorites;
@@ -168,7 +143,8 @@ export function Marketplace({
   const filterOffers = offersOnly && hasOffers;
   const deliveryFilter = storeSlug ? "all" : filter;
   const matches = catalogEntries.filter(({ product, seller, offer, promotionBadge }) => {
-    if (deliveryFilter !== "all" && !seller[deliveryFilter]) return false;
+    if (filteringCity && marketCity(seller) !== city) return false;
+    if (deliveryFilter !== "all" && !productAvailability(seller, product)[deliveryFilter]) return false;
     if (selectedCategory && selectedCategory !== product.category) return false;
     if (filterOffers && !offer && !promotionBadge) return false;
     return searchKey(
@@ -192,11 +168,11 @@ export function Marketplace({
         .sort((a, b) => a.product.name.localeCompare(b.product.name, "pt-BR"))
     : [];
   const usingFilters = Boolean(deliveryFilter !== "all" || selectedCategory || filterOffers);
-  const filtered = Boolean(term) || usingFilters;
+  const filtered = Boolean(term) || usingFilters || filteringCity;
 
   return (
     <MarketFrame inStoreSection={Boolean(storeSlug)}>
-      <main className="sp-container">
+      <main className={storeSlug ? "sp-container" : "sp-container sp-local-market"}>
         {!storeSlug && (
           <Link to="/vender" className="sp-partner">
             <span className="sp-partner-icon"><StoreIcon size={20} aria-hidden /></span>
@@ -218,11 +194,12 @@ export function Marketplace({
               {demo && <p className="sp-demo">Vitrine demonstrativa</p>}
             </div>
             <Link to="/lojas" className="sp-storefront-action">
-              Ver lojas <ArrowUpRight size={15} aria-hidden />
+              <StoreIcon size={17} aria-hidden /> <span>Ver lojas</span>
             </Link>
           </div>
         )}
         <LocalCatalogNotice catalog={catalog} />
+        {!storeSlug && <MarketLocation stores={catalog.data?.stores ?? []} compact />}
         {store && (
           <div className="glass-post sp-store-intro rounded-3xl border">
             <StoreAvatar store={store} />
@@ -250,23 +227,26 @@ export function Marketplace({
           ) : (
             <>
               <div className={storeSlug ? undefined : "sp-storefront-controls"}>
-                <SearchBox value={search} onChange={setSearch} label="Buscar produtos ou lojas" />
-                {!storeSlug && (
-                  <div className="sp-storefront-toolbar">
-                    <button
-                      type="button"
-                      className="sp-storefront-action"
-                      aria-expanded={filtersOpen}
-                      aria-controls={filtersId}
-                      onClick={() => setFiltersOpen((open) => !open)}
-                    >
-                      <SlidersHorizontal size={16} aria-hidden /> {usingFilters ? "Filtros ativos" : "Filtros"}
-                    </button>
-                    <Link to="/produtos-favoritos" className="sp-storefront-action" data-storepromo-auth="">
-                      <Bookmark size={16} aria-hidden="true" /> Favoritos
-                    </Link>
-                  </div>
-                )}
+                <div className={storeSlug ? undefined : "sp-local-search"}>
+                  <SearchBox value={search} onChange={setSearch} label="Buscar produtos" />
+                  {!storeSlug && (
+                    <div className="sp-storefront-toolbar">
+                      <button
+                        type="button"
+                        className="sp-storefront-action"
+                        aria-expanded={filtersOpen}
+                        aria-controls={filtersId}
+                        onClick={() => setFiltersOpen((open) => !open)}
+                      >
+                        <SlidersHorizontal size={18} aria-hidden />
+                        <span>{usingFilters ? "Filtros ativos" : "Filtros"}</span>
+                      </button>
+                      <Link to="/produtos-favoritos" className="sp-storefront-action" data-storepromo-auth="">
+                        <Bookmark size={18} aria-hidden="true" /> <span>Favoritos</span>
+                      </Link>
+                    </div>
+                  )}
+                </div>
                 {favorites && <FavoriteFeedback favorites={favorites} />}
                 <div
                   id={filtersId}
@@ -291,7 +271,7 @@ export function Marketplace({
                             aria-pressed={selectedCategory === option}
                             onClick={() => {
                               setCategory(option);
-                              if (!storeSlug) saveJarvisPreference(option);
+                              if (!storeSlug) saveRecommendationCategory(option);
                             }}
                           >
                             <Icon size={17} aria-hidden /> {productCategories[option]}
@@ -341,6 +321,7 @@ export function Marketplace({
                   showStore={!store}
                   checkoutStore={checkoutStore ?? null}
                   targetProduct={targetProduct}
+                  compact={!storeSlug}
                 />
               )}
               {soldOut.length > 0 && (
@@ -361,7 +342,7 @@ export function Promo() {
   const [preferredCategory, setPreferredCategory] = useState<ProductCategory | null>(null);
   useEffect(() => {
     try {
-      const saved = window.sessionStorage.getItem(jarvisPreferenceKey);
+      const saved = window.sessionStorage.getItem(recommendationCategoryKey);
       setPreferredCategory(categoryOptions.find((option) => option === saved) ?? null);
     } catch {
       // Continue with the catalog recommendations when storage is unavailable.
@@ -380,6 +361,7 @@ export function Promo() {
   const localLikes = demo || catalog.usingLocalExamples;
   const likes = useProductLikes(entries.map(({ product }) => product.id), favorites.viewerId, !localLikes);
   const counts = new Map(likes.query.data?.map((like) => [like.product_id, like]));
+  const soldCounts = useSoldCounts(entries.map(({ product }) => product.id));
   const recommendations = recommendProducts(entries, preferredCategory);
   const recommendedIds = new Set(recommendations.map(({ product }) => product.id));
   const feed = [...recommendations, ...entries.filter(({ product }) => !recommendedIds.has(product.id))];
@@ -396,6 +378,7 @@ export function Promo() {
         ) : feed.length ? (
           feed.map(({ product, seller, offer, promotionBadge }, index) => {
             const productLikes = counts.get(product.id);
+            const available = productAvailability(seller, product);
             const anchor = productAnchor(product.id);
             const productPath = `/lojas/${encodeURIComponent(seller.slug)}#${encodeURIComponent(anchor)}`;
             return (
@@ -412,6 +395,7 @@ export function Promo() {
                         src={product.image_url}
                         alt={product.name}
                         loading={index === 0 ? "eager" : "lazy"}
+                        decoding="async"
                       />
                     ) : (
                       <Package size={48} aria-hidden />
@@ -422,7 +406,7 @@ export function Promo() {
                     {recommendedIds.has(product.id) && <p className="sp-reel-recommendation"><Sparkles size={14} aria-hidden /> Indicação</p>}
                     {index === 0 && preferredCategory && recommendations.length > 0 && (
                       <button type="button" className="sp-reel-preference" onClick={() => {
-                        saveJarvisPreference(null);
+                        saveRecommendationCategory(null);
                         setPreferredCategory(null);
                       }}>Limpar preferência</button>
                     )}
@@ -435,8 +419,11 @@ export function Promo() {
                         </s>
                       )}
                     </div>
+                    <SoldQuantity count={soldCounts.get(product.id)} />
+                    <Availability store={available} />
                     {promotionBadge && <p>{promotionBadge}</p>}
                     {product.made_to_order && <p>Feito sob pedido</p>}
+                    {product.video_path && <ProductVideo path={product.video_path} />}
                     <ShopLink store={seller} productId={product.id} className="sp-reel-link" />
                     {!catalog.usingLocalExamples && (favorites.query.isError || favorites.mutation.variables?.id === product.id) && (
                       <FavoriteFeedback favorites={favorites} />
@@ -459,6 +446,9 @@ export function Promo() {
                           },
                         }}
                       />
+                      {!catalog.usingLocalExamples && !product.made_to_order && product.stock > 0 && (available.pickup || available.delivery) && (
+                        <CartProductAction product={product} showLabel />
+                      )}
                       <Link
                         className={product.made_to_order
                           ? "sp-product-action sp-reel-buy"
@@ -509,6 +499,18 @@ function FavoriteCollectionsHeader({ collection }: { collection: "store" | "prod
   );
 }
 
+function FavoritesSignIn({ collection }: { collection: "store" | "product" }) {
+  return (
+    <div className="grid gap-3">
+      <div className="glass-post sp-form-panel rounded-3xl border">
+        <p>{collection === "store" ? "Entre para ver suas lojas favoritas." : "Entre para ver seus produtos favoritos."}</p>
+        <button type="button" className="sp-outline" data-storepromo-auth="">Entrar</button>
+      </div>
+      <RememberedGoogleAccounts />
+    </div>
+  );
+}
+
 export function FavoriteProducts() {
   const catalog = useCatalog(true);
   const favorites = useFavorites("product");
@@ -529,10 +531,7 @@ export function FavoriteProducts() {
         {favorites.sessionLoading || (favorites.viewerId && favorites.query.isPending) ? (
           <p className="sp-catalog-status" role="status">Carregando favoritos…</p>
         ) : !favorites.viewerId ? (
-          <div className="glass-post sp-form-panel rounded-3xl border">
-            <p>Entre para ver seus produtos favoritos.</p>
-            <button type="button" className="sp-outline" data-storepromo-auth="">Entrar</button>
-          </div>
+          <FavoritesSignIn collection="product" />
         ) : favorites.query.isError ? null : catalog.isPending ? (
           <p className="sp-catalog-status" role="status">Carregando catálogo…</p>
         ) : catalog.isError || catalog.usingLocalExamples ? (
@@ -556,6 +555,8 @@ export function StoreDirectory({ favoritesOnly = false }: { favoritesOnly?: bool
   const favorites = useFavorites("store");
   const term = searchKey(search);
   const available = catalog.data?.stores ?? [];
+  const city = useMarketLocation();
+  const filteringCity = !favoritesOnly && available.some((store) => marketCity(store) === city);
   const storesById = new Map(available.map((store) => [store.id, store]));
   const stores = favoritesOnly
     ? (favorites.query.data ?? []).flatMap((id) => {
@@ -563,6 +564,7 @@ export function StoreDirectory({ favoritesOnly = false }: { favoritesOnly?: bool
         return store ? [store] : [];
       })
     : available.filter((store) =>
+        (!filteringCity || marketCity(store) === city) &&
         searchKey([store.name, storeRegion(store), store.postal_code, store.description].join(" ")).includes(term),
       );
   const favoriteLoading = favorites.sessionLoading || (favorites.viewerId && favorites.query.isPending);
@@ -586,6 +588,7 @@ export function StoreDirectory({ favoritesOnly = false }: { favoritesOnly?: bool
         <LocalCatalogNotice catalog={catalog} />
         {!favoritesOnly && (
           <div className="sp-catalog-controls">
+            <MarketLocation stores={available} />
             <SearchBox value={search} onChange={setSearch} label="Buscar lojas por nome, bairro ou cidade" />
           </div>
         )}
@@ -594,10 +597,7 @@ export function StoreDirectory({ favoritesOnly = false }: { favoritesOnly?: bool
           {favoritesOnly && favoriteLoading ? (
             <p className="sp-catalog-status" role="status">Carregando favoritos…</p>
           ) : favoritesOnly && !favorites.viewerId ? (
-            <div className="glass-post sp-form-panel rounded-3xl border">
-              <p>Entre para ver suas lojas favoritas.</p>
-              <button type="button" className="sp-outline" data-storepromo-auth="">Entrar</button>
-            </div>
+            <FavoritesSignIn collection="store" />
           ) : favoritesOnly && favorites.query.isError ? null : catalog.isPending ? (
             <p className="sp-catalog-status" role="status">Carregando lojas…</p>
           ) : catalog.isError || (favoritesOnly && catalog.usingLocalExamples) ? (
@@ -785,16 +785,19 @@ function ShopLink({
   store,
   className = "sp-shop-link",
   productId,
-}: { store: Store; className?: string; productId?: string }) {
+  children,
+  tabIndex,
+}: { store: Store; className?: string; productId?: string; children?: ReactNode; tabIndex?: number }) {
   return (
     <Link
       className={className}
+      tabIndex={tabIndex}
       to="/lojas/$slug"
       params={{ slug: store.slug }}
       hash={productId ? productAnchor(productId) : ""}
       hashScrollIntoView={false}
     >
-      {store.name} <ArrowUpRight size={15} aria-hidden />
+      {children ?? <>{store.name} <ArrowUpRight size={15} aria-hidden /></>}
     </Link>
   );
 }
@@ -816,15 +819,18 @@ function ProductGrid({
   checkoutStore,
   targetProduct,
   favorites,
+  compact = false,
 }: {
   entries: CatalogEntry[];
   showStore: boolean;
   favorites: Favorites | undefined;
   checkoutStore?: string | null;
   targetProduct: string;
+  compact?: boolean;
 }) {
+  const sales = useSoldCounts(entries.map(({ product }) => product.id));
   return (
-    <div className="sp-feed sp-product-grid">
+    <div className={compact ? "sp-feed sp-product-grid sp-local-grid" : "sp-feed sp-product-grid"}>
       {entries.map(({ product, seller, offer, promotionBadge }) => (
         <ProductCard
           key={product.id}
@@ -835,7 +841,9 @@ function ProductGrid({
           promotionBadge={promotionBadge}
           showStore={showStore}
           selected={!showStore && productAnchor(product.id) === targetProduct}
-          canCheckout={seller.id === checkoutStore && seller.pickup}
+          canCheckout={seller.id === checkoutStore && (seller.pickup || seller.delivery)}
+          soldCount={sales.get(product.id)}
+          compact={compact}
         />
       ))}
     </div>
@@ -850,7 +858,9 @@ function ProductCard({
   promotionBadge,
   selected,
   canCheckout,
+  soldCount,
   favorites,
+  compact,
 }: {
   product: Product;
   store: Store;
@@ -859,10 +869,13 @@ function ProductCard({
   promotionBadge: CatalogEntry["promotionBadge"];
   selected: boolean;
   canCheckout: boolean;
+  soldCount: number | undefined;
   favorites: Favorites | undefined;
+  compact: boolean;
 }) {
-  const variants = product.variants ?? [];
   const soldOut = !product.made_to_order && product.stock <= 0;
+  const available = productAvailability(store, product);
+  const canAdd = available.pickup || available.delivery;
   const card = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -882,14 +895,31 @@ function ProductCard({
       className="glass-post sp-product-card"
       data-offer={offer || promotionBadge ? "true" : undefined}
       data-catalog={showStore ? "true" : undefined}
+      data-compact={compact ? "true" : undefined}
     >
       <div className={`sp-card-image${soldOut ? " sp-product-sold" : ""}`}>
         {product.image_url ? (
-          <img src={product.image_url} alt="" loading="lazy" />
+          <img src={product.image_url} alt="" loading="lazy" decoding="async" />
         ) : (
           <Package size={40} aria-hidden />
         )}
-        {favorites && <FavoriteButton id={product.id} name={product.name} favorites={favorites} product />}
+        {product.video_path && (
+          <span className="sp-product-video-marker" title="Vídeo disponível">
+            <Play size={13} aria-hidden="true" /><span className="sr-only">Vídeo disponível</span>
+          </span>
+        )}
+        {compact && (
+          <ShopLink store={store} productId={product.id} className="sp-local-photo-link" tabIndex={-1}>
+            <span className="sr-only">Ver {product.name} na loja</span>
+          </ShopLink>
+        )}
+        {!compact && favorites && (
+          <div className="sp-card-tools">
+            <MessageProductLink product={product} />
+            {canAdd && <CartProductAction product={product} />}
+            <FavoriteButton id={product.id} name={product.name} favorites={favorites} product />
+          </div>
+        )}
         {soldOut && <span className="sp-offer-badge sp-stock-badge">Sem estoque</span>}
         {promotionBadge ? (
           <span className="sp-offer-badge">{promotionBadge}</span>
@@ -901,7 +931,13 @@ function ProductCard({
       </div>
       <div className="sp-card-content">
         <div className="sp-product-heading">
-          <h3>{product.name}</h3>
+          <h3>
+            {compact ? (
+              <ShopLink store={store} productId={product.id} className="sp-local-product-name">
+                {product.name}
+              </ShopLink>
+            ) : product.name}
+          </h3>
           <div className="sp-product-price">
             <strong>{brl.format((offer?.price ?? product.price_cents) / 100)}</strong>
             {offer && (
@@ -911,23 +947,27 @@ function ProductCard({
             )}
           </div>
         </div>
-        <p className="sp-product-description">{product.description}</p>
-        {product.made_to_order && <p className="font-semibold">Feito sob pedido</p>}
-        {variants.length > 0 && (
-          <details className="relative z-[3] w-fit max-w-full">
-            <summary className="sp-shop-link cursor-pointer">Ver opções</summary>
-            <ul className="mt-2 grid gap-1">
-              {variants.map((variant) => (
-                <li key={variant.id}>
-                  {variant.name}
-                  {!product.made_to_order && (variant.stock > 0 ? " · Disponível" : " · Esgotada")}
-                </li>
-              ))}
-            </ul>
-          </details>
+        {compact ? (
+          <>
+            <SoldQuantity count={soldCount} />
+            <Availability store={available} />
+            <div className="sp-card-tools sp-local-product-tools">
+              {favorites && (
+                <>
+                  {canAdd && <CartProductAction product={product} />}
+                  <FavoriteButton id={product.id} name={product.name} favorites={favorites} product />
+                </>
+              )}
+              <ProductMore product={product} store={store} canMessage={Boolean(favorites)} />
+            </div>
+          </>
+        ) : (
+          <>
+            <SoldQuantity count={soldCount} />
+            <ProductInformation product={product} store={store} />
+          </>
         )}
-        <Availability store={store} />
-        {showStore && (
+        {showStore && !compact && (
           <footer className="sp-product-footer">
             <span className="sp-location">
               <MapPin size={13} aria-hidden /> {storeRegion(store)}
@@ -935,6 +975,7 @@ function ProductCard({
             <ShopLink store={store} productId={product.id} className="sp-product-action sp-product-ad-link" />
           </footer>
         )}
+        {!compact && product.video_path && <ProductVideo path={product.video_path} />}
         {!showStore && !soldOut && !product.made_to_order && (
           <ProductCheckout product={product} shop={store} enabled={canCheckout} />
         )}
@@ -943,7 +984,68 @@ function ProductCard({
   );
 }
 
-function Availability({ store }: { store: Store }) {
+function ProductInformation({ product, store, expanded = false }: {
+  product: Product;
+  store: Store;
+  expanded?: boolean;
+}) {
+  const variants = product.variants ?? [];
+  const options = variants.length > 0 && (
+    <ul className="sp-product-variants">
+      {variants.map((variant) => (
+        <li key={variant.id}>
+          {variant.name}
+          {!product.made_to_order && (variant.stock > 0 ? " · Disponível" : " · Esgotada")}
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <>
+      <p className="sp-product-description">{product.description}</p>
+      {product.made_to_order && <p className="font-semibold">Feito sob pedido</p>}
+      {expanded ? options : options && (
+        <details className="relative z-[3] w-fit max-w-full">
+          <summary className="sp-shop-link cursor-pointer">Ver opções</summary>
+          {options}
+        </details>
+      )}
+      <Availability store={productAvailability(store, product)} />
+    </>
+  );
+}
+
+function ProductMore({ product, store, canMessage }: { product: Product; store: Store; canMessage: boolean }) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" className="sp-outline sp-card-tool" aria-label={"Mais informações sobre " + product.name}>
+          <Ellipsis size={19} aria-hidden="true" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" collisionPadding={12} className="sp-product-more"
+        aria-label={"Informações de " + product.name}>
+        <strong>{product.name}</strong>
+        <ProductInformation product={product} store={store} expanded />
+        {product.video_path && <ProductVideo path={product.video_path} />}
+        <span className="sp-location"><MapPin size={14} aria-hidden /> {storeRegion(store)}</span>
+        <ShopLink store={store} productId={product.id} />
+        {canMessage && <MessageProductLink product={product} showLabel />}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+const soldFormat = new Intl.NumberFormat("pt-BR");
+
+function SoldQuantity({ count }: { count: number | undefined }) {
+  return count === undefined ? null : (
+    <small className="sp-sold-quantity">{soldFormat.format(count)} {count === 1 ? "vendido" : "vendidos"}</small>
+  );
+}
+
+function Availability({ store }: { store: Pick<Store, "pickup" | "delivery"> }) {
+  if (!store.pickup && !store.delivery) return null;
   return (
     <div className="sp-availability">
       {store.pickup && (

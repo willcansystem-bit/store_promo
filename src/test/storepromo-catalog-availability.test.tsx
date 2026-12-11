@@ -22,10 +22,38 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  window.sessionStorage.removeItem("storepromo:jarvis-category");
+  window.sessionStorage.removeItem("storepromo:preferred-category");
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+
+it.each([["Lojas Locais", <Marketplace />], ["Promo", <Promo />]])(
+  "mostra a modalidade do anúncio em %s e herda as opções dos produtos anteriores",
+  async (_name, page) => {
+    const store = {
+      id: "pilot", slug: "cafe", name: "Café", description: "Loja local",
+      neighborhood: "Centro", pickup: true, delivery: true,
+    };
+    const product = {
+      id: "coffee", store_id: "pilot", name: "Café moído", description: "250 g",
+      price_cents: 1990, sale_price_cents: 1000, image_url: null, stock: 2,
+    };
+    read.mockResolvedValue({
+      stores: [store],
+      products: [
+        { ...product, fulfillment_mode: "delivery" },
+        { ...product, id: "legacy", name: "Café em grãos" },
+      ],
+    });
+    open(page);
+    const announcement = (name: string) => screen.getByRole("heading", { name }).closest("article")!;
+    await screen.findByRole("heading", { name: "Café moído" });
+    expect(within(announcement("Café moído")).getByText("Entrega")).toBeVisible();
+    expect(within(announcement("Café moído")).queryByText("Retirada")).not.toBeInTheDocument();
+    expect(within(announcement("Café em grãos")).getByText("Entrega")).toBeVisible();
+    expect(within(announcement("Café em grãos")).getByText("Retirada")).toBeVisible();
+  },
+);
 
 it("mostra Indicação apenas na aba Promo e usa a categoria explorada no Início", async () => {
   const store = { id: "pilot", slug: "cafe", name: "Café", description: "Loja local",
@@ -50,7 +78,7 @@ it("mostra Indicação apenas na aba Promo e usa a categoria explorada no Iníci
   open(<Promo />);
   const reel = screen.getByRole("main", { name: "Promo" });
   expect(await within(reel).findByText("Indicação")).toBeVisible();
-  expect(within(reel).queryByText(/Jarvis|Você explorou/)).not.toBeInTheDocument();
+  expect(within(reel).queryByText(/Você explorou/)).not.toBeInTheDocument();
   expect(within(reel).getAllByRole("article")[0]).toHaveAccessibleName("Xícara");
   fireEvent.click(screen.getByRole("button", { name: "Limpar preferência" }));
   expect(within(reel).getAllByRole("article")[0]).toHaveAccessibleName("Café moído");

@@ -50,7 +50,23 @@ export default {
       const path = new URL(request.url).pathname;
       if (path === "/api/storepromo/checkout" || path === "/api/storepromo/mercadopago/webhook") {
         const { handleStorePromoCheckout } = await import("./lib/storepromo-checkout.server");
-        return await handleStorePromoCheckout(request, path);
+        const origin = request.headers.get("Origin");
+        const fromMobile = path === "/api/storepromo/checkout" &&
+          (origin === "capacitor://localhost" || origin === "https://localhost");
+        if (fromMobile && request.method === "OPTIONS") {
+          return new Response(null, { status: 204, headers: {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Methods": "GET, POST",
+            "Access-Control-Allow-Headers": "Authorization, Content-Type",
+            Vary: "Origin",
+          } });
+        }
+        const response = await handleStorePromoCheckout(request, path);
+        if (!fromMobile) return response;
+        const headers = new Headers(response.headers);
+        headers.set("Access-Control-Allow-Origin", origin);
+        headers.append("Vary", "Origin");
+        return new Response(response.body, { status: response.status, headers });
       }
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);

@@ -12,6 +12,7 @@ export const roleLabels: Record<AdminRole, string> = {
 export function useStoreAdminRole(userId: string) {
   return useQuery({
     queryKey: ["storepromo", "admin-access", userId],
+    enabled: Boolean(userId),
     gcTime: 0,
     retry: false,
     queryFn: async () => {

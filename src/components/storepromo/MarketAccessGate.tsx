@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import { useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { Store } from "lucide-react";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { demo } from "@/lib/storepromo";
+import { demoBuyerId } from "@/lib/storepromo-buyer";
+import { MarketViewer } from "@/lib/storepromo-cart";
 import { GoogleAccess, setDemoSignedOut, useDemoSignedOut, useMarketSession } from "./AccountAccess";
 import { Marketplace } from "./Marketplace";
+import { EmailAccess } from "./EmailAccess";
 
-export function MarketAccessGate({ children, pathname }: { children: ReactNode; pathname: string }) {
+export function MarketAccessGate({
+  children,
+  pathname,
+  recoveringPassword = false,
+}: { children: ReactNode; pathname: string; recoveringPassword?: boolean }) {
   const session = useMarketSession({ enabled: !demo, handleCallback: false });
   const demoSignedOut = useDemoSignedOut();
   const navigate = useNavigate();
@@ -14,7 +21,9 @@ export function MarketAccessGate({ children, pathname }: { children: ReactNode; 
   const trigger = useRef<HTMLElement | null>(null);
   const sessionPending = !demo && session.status === "loading";
   const signedOut = demo ? demoSignedOut : !sessionPending && (session.status !== "ready" || !session.user);
-  const guestAccount = signedOut && pathname === "/conta";
+  const guestAccount = signedOut && pathname === "/conta" && !recoveringPassword;
+  const viewer = demo ? (demoSignedOut ? null : demoBuyerId)
+    : session.status === "ready" ? session.user?.id ?? null : null;
 
   useEffect(() => {
     if (!sessionPending && !signedOut) setRequested(false);
@@ -38,7 +47,7 @@ export function MarketAccessGate({ children, pathname }: { children: ReactNode; 
   }
 
   return (
-    <>
+    <MarketViewer.Provider value={viewer}>
       <div onClickCapture={promptForLogin} onAuxClickCapture={promptForLogin}>
         {guestAccount ? <Marketplace /> : children}
       </div>
@@ -53,11 +62,13 @@ export function MarketAccessGate({ children, pathname }: { children: ReactNode; 
         >
           <div className="sp-login-icon"><Store size={24} strokeWidth={1.65} aria-hidden="true" /></div>
           <DialogTitle>Entre no StorePromo</DialogTitle>
-          <DialogDescription>Use sua conta Google para comprar e interagir com as ofertas.</DialogDescription>
+          <DialogDescription>Entre para comprar e interagir com as ofertas.</DialogDescription>
           <GoogleAccess
             path="/conta"
             loginFailed={guestAccount && session.status === "ready" && session.loginFailed}
+            emailCallback={guestAccount && session.status === "ready" && (session.emailCallback ?? false)}
           />
+          {!demo && <EmailAccess />}
           {demo && (
             <>
               <p className="sp-login-note">Google disponível no ambiente conectado.</p>
@@ -69,11 +80,12 @@ export function MarketAccessGate({ children, pathname }: { children: ReactNode; 
               </button>
             </>
           )}
+          <Link to="/privacidade" className="sp-login-dismiss text-center" onClick={() => setRequested(false)}>Privacidade</Link>
           <DialogClose asChild>
             <button type="button" className="sp-login-dismiss">Continuar navegando</button>
           </DialogClose>
         </DialogContent>
       </Dialog>
-    </>
+    </MarketViewer.Provider>
   );
 }

@@ -42,7 +42,7 @@ afterEach(() => vi.useRealTimers());
 function openManager(storeStatus: Registration["status"] = "approved") {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ProductManager storeId="store-one" storeStatus={storeStatus} />
+      <ProductManager storeId="store-one" storeStatus={storeStatus} availability={{ pickup: true, delivery: true }} />
     </QueryClientProvider>,
   );
 }
@@ -60,6 +60,22 @@ it.each([
   const [active, draft] = await screen.findAllByRole("listitem");
   expect(active).toHaveTextContent(label);
   expect(draft).toHaveTextContent("Rascunho");
+});
+
+it("permite trocar a modalidade do produto nas opções habilitadas da loja", async () => {
+  mocked.readMerchantProducts.mockResolvedValue({
+    items: [{ ...item, fulfillment_mode: "pickup" }], offersAvailable: true, fulfillmentAvailable: true,
+  });
+  openManager();
+  const row = within(await screen.findByRole("listitem"));
+  fireEvent.click(row.getByText("Editar entrega e retirada"));
+  const choices = row.getByRole("combobox", { name: "Entrega e retirada do produto" });
+  expect(choices).toHaveValue("pickup");
+  fireEvent.change(choices, { target: { value: "delivery" } });
+  fireEvent.click(row.getByRole("button", { name: "Salvar modalidade" }));
+  expect(await screen.findByText("Modalidade do produto atualizada.")).toBeVisible();
+  expect(mocked.update).toHaveBeenCalledWith({ fulfillment_mode: "delivery" });
+  expect(mocked.eq).toHaveBeenCalledWith("store_id", "store-one");
 });
 
 it("valida o preço e salva a oferta no produto existente da própria loja", async () => {

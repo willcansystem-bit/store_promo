@@ -1,12 +1,19 @@
 import { useState } from "react";
-import { ChannelAvatar } from "@/components/giro/Brand";
 import type { Store } from "@/lib/storepromo";
 
 export function StoreAvatar({ store, size = 40 }: { store: Pick<Store, "name" | "avatar_url">; size?: number }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const url = store.avatar_url;
   if (!url || failedUrl === url) {
-    return <ChannelAvatar channel={{ name: store.name, color: "#FF6A00" }} size={size} />;
+    return (
+      <span
+        aria-hidden="true"
+        className="sp-store-avatar sp-store-avatar-initials"
+        style={{ width: size, height: size, fontSize: size * 0.36 }}
+      >
+        {Array.from(store.name.trim()).slice(0, 2).join("")}
+      </span>
+    );
   }
   return (
     <img

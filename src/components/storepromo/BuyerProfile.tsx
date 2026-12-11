@@ -178,6 +178,17 @@ function ProfileForm({
   busy: boolean;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
+  return (
+    <form className="sp-form" onSubmit={onSubmit}>
+      <BuyerAddressInputs details={details} />
+      <button className="sp-button" disabled={busy}>
+        {busy ? "Salvando…" : "Salvar cadastro"}
+      </button>
+    </form>
+  );
+}
+
+export function BuyerAddressInputs({ details }: { details: BuyerProfileDetails | null }) {
   const cepId = useId();
   const [postalCode, setPostalCode] = useState(details?.postal_code ?? "");
   const [cepEdited, setCepEdited] = useState(false);
@@ -251,7 +262,7 @@ function ProfileForm({
           : "";
 
   return (
-    <form className="sp-form" onSubmit={onSubmit}>
+    <>
       <label>
         Nome completo
         <input
@@ -343,9 +354,6 @@ function ProfileForm({
           ))}
         </select>
       </label>
-      <button className="sp-button" disabled={busy}>
-        {busy ? "Salvando…" : "Salvar cadastro"}
-      </button>
-    </form>
+    </>
   );
 }

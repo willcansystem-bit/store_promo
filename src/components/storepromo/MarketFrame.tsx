@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { Home, Moon, Shield, Store, Tag, Sun, UserRound } from "lucide-react";
+import { Home, MessageCircle, Settings, Shield, ShoppingCart, Store, Tag, UserRound } from "lucide-react";
+import { useStoreCart } from "@/lib/storepromo-cart";
 
 const buyerHome = { to: "/", label: "Vitrine", icon: Home } as const;
 
@@ -16,7 +17,7 @@ const navigation = {
 
 type Area = keyof typeof navigation;
 
-function toggleTheme() {
+export function toggleTheme() {
   const page = document.documentElement;
   const theme = page.dataset["storepromoTheme"] === "dark" ? "light" : "dark";
   page.dataset["storepromoTheme"] = theme;
@@ -33,10 +34,11 @@ export function MarketFrame({
   immersive = false,
   inStoreSection = false,
 }: { children: ReactNode; area?: Area; immersive?: boolean; inStoreSection?: boolean }) {
+  const cartCount = useStoreCart().lines.reduce((count, line) => count + line.quantity, 0);
   return (
     <div className={immersive ? "sp-market sp-market-immersive" : "sp-market"}>
       <div className="sp-surface">
-        {!immersive && <header className="sp-header">
+        <header className={immersive ? "sp-header sp-immersive-header" : "sp-header"}>
           <div className="sp-header-content">
             <Link to="/" aria-label="StorePromo — início" className="sp-brand">
               <Store className="sp-brand-icon" aria-hidden="true" />
@@ -47,36 +49,45 @@ export function MarketFrame({
             {area !== "buyer" && (
               <span className="sp-area">{area === "admin" ? "Administração" : "Lojista"}</span>
             )}
-            <button
-              type="button"
-              aria-label="Alternar tema"
-              onClick={toggleTheme}
-              className="sp-theme"
-            >
-              <Moon className="sp-theme-moon" size={18} aria-hidden="true" />
-              <Sun className="sp-theme-sun" size={18} aria-hidden="true" />
-            </button>
+            <div className="sp-header-tools">
+              <Link to="/ajustes" search={area === "buyer" ? {} : { painel: area }}
+                className="sp-icon-button" aria-label="Configurações" data-storepromo-auth="">
+                <Settings size={19} aria-hidden="true" />
+              </Link>
+              <Link to="/carrinho" className="sp-icon-button" data-storepromo-auth=""
+                aria-label={cartCount ? "Carrinho de compras, " + cartCount + " unidades" : "Carrinho de compras"}>
+                <ShoppingCart size={19} aria-hidden="true" />
+                {cartCount > 0 && <span className="sp-cart-badge" aria-hidden="true">{cartCount > 99 ? "99+" : cartCount}</span>}
+              </Link>
+              <Link to="/mensagens" className="sp-icon-button" aria-label="Mensagens" data-storepromo-auth="">
+                <MessageCircle size={19} aria-hidden="true" />
+              </Link>
+
+            </div>
           </div>
-        </header>}
+        </header>
         {children}
+        {area !== "buyer" && (
+          <footer className="sp-container py-4">
+            <Link to="/privacidade" className="sp-shop-link">Privacidade</Link>
+          </footer>
+        )}
       </div>
-      <div className={area === "buyer" && !immersive ? "sp-dock-footer" : undefined}>
-        <nav aria-label="Navegação inferior" className="sp-dock" data-area={area}>
-          {navigation[area].map(({ to, label, icon: Icon }) => (
-            <Link
-              key={to}
-              to={to}
-              activeOptions={{ exact: true, includeSearch: false }}
-              aria-current={to === "/" && inStoreSection ? "true" : undefined}
-              className="sp-dock-link"
-              data-storepromo-auth={to === "/conta" ? "" : undefined}
-            >
-              <Icon size={18} strokeWidth={1.65} aria-hidden="true" />
-              {label}
-            </Link>
-          ))}
-        </nav>
-      </div>
+      <nav aria-label="Navegação inferior" className="sp-dock" data-area={area}>
+        {navigation[area].map(({ to, label, icon: Icon }) => (
+          <Link
+            key={to}
+            to={to}
+            activeOptions={{ exact: true, includeSearch: false }}
+            aria-current={to === "/" && inStoreSection ? "true" : undefined}
+            className="sp-dock-link"
+            data-storepromo-auth={to === "/conta" ? "" : undefined}
+          >
+            <Icon size={18} strokeWidth={1.65} aria-hidden="true" />
+            {label}
+          </Link>
+        ))}
+      </nav>
     </div>
   );
 }

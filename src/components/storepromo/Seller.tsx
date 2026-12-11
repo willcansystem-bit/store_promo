@@ -8,6 +8,7 @@ import { ProductManager } from "./ProductManager";
 import { MarketFrame } from "./MarketFrame";
 import { StoreProfilePhoto } from "./StoreProfilePhoto";
 import { StoreLocationFields } from "./StoreLocationFields";
+import { SellerOrders } from "./SellerOrders";
 import { demo, readSellerProfile, searchKey, storepromoClient } from "@/lib/storepromo";
 import { GoogleAccess, SignOutButton, useMarketSession } from "./AccountAccess";
 
@@ -215,7 +216,8 @@ function SellerProfile({ userId }: { userId: string }) {
           {message}
         </p>
       )}
-      {store && <ProductManager storeId={store.id} storeStatus={store.status} />}
+      {store && <SellerOrders storeId={store.id} />}
+      {store && <ProductManager storeId={store.id} storeStatus={store.status} availability={store} />}
     </>
   );
 }

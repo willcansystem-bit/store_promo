@@ -1,5 +1,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
+import { buyerAddressSchema, type OrderAddress, type OrderTracking } from "./storepromo-order";
 import {
   checkoutLink,
   createMercadoPagoOrder,
@@ -17,9 +18,14 @@ const checkoutInput = z.object({
   storeId: uuid,
   variantId: uuid.nullable(),
   quantity: z.number().int().min(1).max(20),
+  note: z.string().trim().max(300).optional(),
+  fulfillment: z.discriminatedUnion("method", [
+    z.object({ method: z.literal("pickup") }),
+    z.object({ method: z.literal("delivery"), address: buyerAddressSchema.optional() }),
+  ]).optional(),
 });
 
-type Order = {
+type Order = OrderTracking & {
   id: string;
   store_id: string;
   buyer_id: string | null;
@@ -34,11 +40,12 @@ type Order = {
   checkout_url: string | null;
   created_at: string;
   expires_at: string;
+  buyer_note?: string | null;
 };
 type Database = {
   public: {
     Tables: {
-      storepromo_buyer_profiles: { Row: { user_id: string }; Insert: never; Update: never; Relationships: [] };
+      storepromo_buyer_profiles: { Row: OrderAddress & { user_id: string }; Insert: never; Update: never; Relationships: [] };
       storepromo_checkout_orders: { Row: Order; Insert: never; Update: never; Relationships: [] };
     };
     Views: Record<never, never>;
@@ -51,6 +58,21 @@ type Database = {
           p_variant: string | null;
           p_quantity: number;
           p_recipient: string;
+        };
+        Returns: Order[];
+      };
+      storepromo_reserve_checkout_order: {
+        Args: Database["public"]["Functions"]["storepromo_reserve_checkout"]["Args"] & {
+          p_method: "delivery";
+          p_address: OrderAddress;
+        };
+        Returns: Order[];
+      };
+      storepromo_reserve_checkout_with_note: {
+        Args: Database["public"]["Functions"]["storepromo_reserve_checkout"]["Args"] & {
+          p_method: "pickup" | "delivery";
+          p_address: OrderAddress | null;
+          p_note: string;
         };
         Returns: Order[];
       };
@@ -127,31 +149,55 @@ async function startCheckout(request: Request, db: Db, config: Config, buyerId: 
   if (!input.success || input.data.storeId !== config.storeId) {
     return response({ error: "Escolha um produto da loja habilitada para pagamento." }, 400);
   }
-  const { data: profile, error: profileError } = await db
-    .from("storepromo_buyer_profiles")
-    .select("user_id")
-    .eq("user_id", buyerId)
-    .maybeSingle();
-  if (profileError) throw new Error("Checkout buyer profile " + profileError.code);
-  if (!profile) {
-    return response({
-      code: "buyer_profile_required",
-      error: "Complete seu nome e endereço antes de comprar.",
-    }, 409);
+  const { productId, variantId, quantity, fulfillment, note } = input.data;
+  const delivery = fulfillment?.method === "delivery";
+  let address = delivery ? fulfillment.address : undefined;
+  if (!address) {
+    const fields = delivery
+      ? "user_id,full_name,postal_code,street,street_number,address_complement,neighborhood,city,state"
+      : "user_id";
+    const { data: profile, error: profileError } = await db
+      .from("storepromo_buyer_profiles")
+      .select(fields)
+      .eq("user_id", buyerId)
+      .maybeSingle();
+    if (profileError) throw new Error("Checkout buyer profile " + profileError.code);
+    const savedAddress = buyerAddressSchema.safeParse(profile);
+    if (!profile || (delivery && !savedAddress.success)) {
+      return response({
+        code: "buyer_profile_required",
+        error: "Informe um endereço para continuar.",
+      }, 409);
+    }
+    address = savedAddress.data;
   }
 
-  const { productId, variantId, quantity } = input.data;
-  const { data: order, error } = await db
-    .rpc("storepromo_reserve_checkout", {
-      p_buyer: buyerId,
-      p_store: config.storeId,
-      p_product: productId,
-      p_variant: variantId,
-      p_quantity: quantity,
-      p_recipient: config.sellerId,
-    })
-    .single();
+  const requestData = {
+    p_buyer: buyerId,
+    p_store: config.storeId,
+    p_product: productId,
+    p_variant: variantId,
+    p_quantity: quantity,
+    p_recipient: config.sellerId,
+  };
+  const reservation = note
+    ? db.rpc("storepromo_reserve_checkout_with_note", {
+        ...requestData, p_method: delivery ? "delivery" : "pickup",
+        p_address: delivery ? address ?? null : null, p_note: note,
+      })
+    : delivery && address
+      ? db.rpc("storepromo_reserve_checkout_order", {
+          ...requestData, p_method: "delivery", p_address: address,
+        })
+      : db.rpc("storepromo_reserve_checkout", requestData);
+  const { data: order, error } = await reservation.single();
   if (error) {
+    if (note && ["PGRST202", "42883"].includes(error.code)) {
+      return response({ error: "O recado no pedido ainda está indisponível. Você pode conversar com a loja em Mensagens." }, 503);
+    }
+    if (delivery && ["PGRST202", "42883"].includes(error.code)) {
+      return response({ error: "A entrega online ainda está indisponível nesta loja." }, 503);
+    }
     if (["22023", "23514", "P0002"].includes(error.code)) {
       return response(
         {
@@ -195,15 +241,16 @@ async function startCheckout(request: Request, db: Db, config: Config, buyerId: 
 }
 
 async function listOrders(db: Db, buyerId: string) {
-  const { data, error } = await db
-    .from("storepromo_checkout_orders")
-    .select(
-      "id,store_name,item_name,quantity,total_cents,status,created_at,expires_at,checkout_url",
-    )
-    .eq("buyer_id", buyerId)
-    .order("created_at", { ascending: false })
-    .limit(20);
-  if (error) throw new Error("Checkout history " + error.code);
+  const orderFields = "id,store_name,item_name,quantity,total_cents,status,created_at,expires_at,checkout_url";
+  const history = (fields: string) => db.from("storepromo_checkout_orders").select(fields)
+    .eq("buyer_id", buyerId).order("created_at", { ascending: false }).limit(20)
+    .overrideTypes<Order[], { merge: false }>();
+  const trackingFields = orderFields + ",fulfillment_method,fulfillment_status,fulfillment_updated_at,delivery_address";
+  let result = await history(trackingFields + ",buyer_note");
+  if (result.error && ["42703", "PGRST204"].includes(result.error.code)) result = await history(trackingFields);
+  if (result.error && ["42703", "PGRST204"].includes(result.error.code)) result = await history(orderFields);
+  if (result.error) throw new Error("Checkout history " + result.error.code);
+  const { data } = result;
   return response({
     orders: (data ?? []).map((order) => {
       const status =
@@ -260,7 +307,7 @@ export async function handleStorePromoCheckout(request: Request, path: string) {
     }
     if (method !== "POST" && method !== "GET") return response({}, 405);
     const token = /^Bearer ([^\s]+)$/.exec(request.headers.get("Authorization") ?? "")?.[1];
-    if (!token) return response({ error: "Entre com Google para continuar." }, 401);
+    if (!token) return response({ error: "Entre para continuar." }, 401);
     const { data, error } = await db.auth.getUser(token);
     if (error || !data.user) return response({ error: "Entre novamente para continuar." }, 401);
     return method === "GET"

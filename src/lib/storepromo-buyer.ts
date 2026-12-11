@@ -1,29 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { z } from "zod";
-import { brazilianStates } from "./storepromo-address";
+import { buyerAddressSchema, type OrderAddress } from "./storepromo-order";
 import { demo, storepromoClient } from "./storepromo";
 
-const profile = z.object({
-  full_name: z.string().trim().min(2).max(120),
-  postal_code: z
-    .string()
-    .trim()
-    .regex(/^[0-9]{5}-?[0-9]{3}$/)
-    .transform((value) => value.replace("-", "")),
-  street: z.string().trim().min(1).max(140),
-  street_number: z.string().trim().min(1).max(20),
-  address_complement: z
-    .string()
-    .trim()
-    .max(100)
-    .nullable()
-    .transform((value) => value || null),
-  neighborhood: z.string().trim().min(1).max(100),
-  city: z.string().trim().min(1).max(100),
-  state: z.enum(brazilianStates),
-});
-
-export type BuyerProfileDetails = z.infer<typeof profile>;
+export type BuyerProfileDetails = OrderAddress;
 export const demoBuyerId = "demo-buyer";
 export const exampleBuyer: BuyerProfileDetails = {
   full_name: "Marina de Exemplo",
@@ -45,7 +24,7 @@ export function showPostalCode(value: string) {
 }
 
 export function readBuyerProfileForm(fields: FormData) {
-  return profile.safeParse(Object.fromEntries(fields));
+  return buyerAddressSchema.safeParse(Object.fromEntries(fields));
 }
 
 export function buyerProfileKey(buyerId: string | null) {
@@ -62,7 +41,7 @@ export function useBuyerProfile(buyerId: string | null) {
       if (demo) {
         const stored = sessionStorage.getItem(demoProfileKey);
         if (!stored) return null;
-        const parsed = profile.safeParse(JSON.parse(stored));
+        const parsed = buyerAddressSchema.safeParse(JSON.parse(stored));
         return parsed.success ? parsed.data : null;
       }
       if (!buyerId) return null;

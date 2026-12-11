@@ -1,5 +1,7 @@
+import { isEmailRecovery } from "./storepromo-email";
 import { createClient } from "@supabase/supabase-js";
 import type { BuyerProfileDetails } from "./storepromo-buyer";
+import type { ProductMessage, ProductThread, SellerOrder } from "./storepromo-order";
 import type { DailyPromotionFields, ProductCategory } from "./storepromo-offers";
 import type { LoyaltyBalance, LoyaltyPurchase, LoyaltyRule } from "./storepromo-loyalty";
 import type {
@@ -37,10 +39,21 @@ export type ProductOfferFields = DailyPromotionFields & {
   sale_price_cents?: number | null;
 };
 
+export type ProductFulfillment = "pickup" | "delivery" | "both";
+export type FulfillmentAvailability = Pick<Store, "pickup" | "delivery">;
+
+export function productAvailability(store: FulfillmentAvailability, product: Pick<Product, "fulfillment_mode">) {
+  return {
+    pickup: store.pickup && product.fulfillment_mode !== "delivery",
+    delivery: store.delivery && product.fulfillment_mode !== "pickup",
+  };
+}
+
 export type ProductVariant = { id: string; name: string; stock: number };
 
 export type Product = ProductOfferFields & {
   published_at?: string | null;
+  fulfillment_mode?: ProductFulfillment | null;
   made_to_order?: boolean;
   variants?: ProductVariant[];
   id: string;
@@ -49,6 +62,7 @@ export type Product = ProductOfferFields & {
   description: string;
   price_cents: number;
   image_url: string | null;
+  video_path?: string | null;
   stock: number;
 };
 
@@ -68,6 +82,15 @@ type ProductRow = Omit<Product, "image_url"> & { image_path: string | null; acti
 type MarketplaceDatabase = {
   public: {
     Tables: {
+      storepromo_checkout_orders: { Row: SellerOrder; Insert: never; Update: never; Relationships: [] };
+      storepromo_product_threads: { Row: ProductThread; Insert: never; Update: never; Relationships: [] };
+      storepromo_product_messages: { Row: ProductMessage; Insert: never; Update: never; Relationships: [] };
+      storepromo_account_deletion_requests: {
+        Row: { user_id: string; requested_at: string };
+        Insert: Record<never, never>;
+        Update: Record<never, never>;
+        Relationships: [];
+      };
       storepromo_product_favorites: {
         Row: { user_id: string; product_id: string; created_at: string };
         Insert: { product_id: string };
@@ -98,20 +121,37 @@ type MarketplaceDatabase = {
             variants: ProductVariant[];
             inventory_revision: number;
             made_to_order: boolean;
+            video_path: string | null;
             created_at: string;
           };
         Insert: Omit<ProductRow, "id" | "active">;
         Update: ProductOfferFields & {
           active?: boolean;
+          image_path?: string | null;
+          video_path?: string | null;
           variants?: ProductVariant[];
           stock?: number;
           made_to_order?: boolean;
+          fulfillment_mode?: ProductFulfillment | null;
         };
         Relationships: [];
       };
     };
     Views: Record<never, never>;
     Functions: {
+      storepromo_product_sold_counts: {
+        Args: { p_product_ids: string[] };
+        Returns: { product_id: string; sold_count: number }[];
+      };
+      storepromo_advance_fulfillment: {
+        Args: { p_order: string; p_expected: string; p_next: string };
+        Returns: boolean;
+      };
+      storepromo_send_product_message: {
+        Args: { p_thread: string | null; p_product: string | null; p_body: string };
+        Returns: string;
+      };
+      storepromo_request_account_deletion: { Args: Record<PropertyKey, never>; Returns: string };
       storepromo_product_like_counts: {
         Args: { p_product_ids: string[] };
         Returns: ProductLike[];
@@ -197,7 +237,12 @@ export function storepromoClient() {
     throw new Error("Configure uma URL e uma chave pública do Supabase para o StorePromo.");
   }
   client ??= createClient<MarketplaceDatabase>(url, key, {
-    auth: { flowType: "pkce", storageKey: "storepromo-auth" },
+    auth: {
+      flowType: "pkce",
+      storageKey: "storepromo-auth",
+      // The recovery screen verifies the code before showing the password form.
+      detectSessionInUrl: typeof window === "undefined" || !isEmailRecovery(new URL(window.location.href)),
+    },
   });
   return client;
 }
@@ -215,7 +260,10 @@ const storeFields = "id,slug,name,description,neighborhood,pickup,delivery";
 const storeLocationFields =
   "city,state,postal_code,street,street_number,address_complement,opening_hours";
 const productFields = "id,store_id,name,description,price_cents,image_path,stock";
-const merchantProductFields = "id,name,price_cents,stock,active";
+export const productPhotoBucket = "storepromo-product-photos";
+export const productVideoBucket = "storepromo-product-videos";
+
+const merchantProductFields = "id,name,price_cents,stock,active,image_path";
 const offerFields = "category,sale_price_cents";
 
 function isMissingColumn(code?: string) {
@@ -224,8 +272,13 @@ function isMissingColumn(code?: string) {
 
 type MerchantProduct = Pick<
   Product,
-  "id" | "name" | "price_cents" | "stock" | "category" | "sale_price_cents" | "made_to_order"
-> & DailyPromotionFields & { active: boolean; variants?: ProductVariant[]; inventory_revision?: number };
+  "id" | "name" | "price_cents" | "stock" | "category" | "sale_price_cents" | "made_to_order" | "video_path" | "fulfillment_mode"
+> & DailyPromotionFields & {
+  active: boolean;
+  image_path: string | null;
+  variants?: ProductVariant[];
+  inventory_revision?: number;
+};
 
 async function readDailyPromotions(storeId?: string) {
   const table = storepromoClient().from("storepromo_products");
@@ -251,23 +304,45 @@ async function readDailyPromotions(storeId?: string) {
   };
 }
 
+async function readProductFulfillment(storeId?: string) {
+  const query = storepromoClient().from("storepromo_products").select("id,fulfillment_mode")
+    .not("fulfillment_mode", "is", null);
+  const { data, error } = await (storeId ? query.eq("store_id", storeId) : query.eq("active", true));
+  if (isMissingColumn(error?.code)) return null;
+  if (error) throw error;
+  return new Map(data.map(({ id, fulfillment_mode }) => [id, fulfillment_mode]));
+}
+
 export async function readMerchantProducts(storeId: string) {
-  const [products, promotions] = await Promise.all([
+  const [products, promotions, fulfillment] = await Promise.all([
     readMerchantProductsWithStock(storeId),
     readDailyPromotions(storeId),
+    readProductFulfillment(storeId),
   ]);
   return {
     ...products,
     dailyPromotionsAvailable: promotions.details !== null,
     promotionExpiryAvailable: promotions.promotionExpiryAvailable,
-    items: products.items.map((product) => ({ ...product, ...promotions.details?.get(product.id) })),
+    fulfillmentAvailable: fulfillment !== null,
+    items: products.items.map((product) => ({
+      ...product, ...promotions.details?.get(product.id), fulfillment_mode: fulfillment?.get(product.id) ?? null,
+    })),
   };
 }
 
 async function readMerchantProductsWithStock(
   storeId: string,
-): Promise<{ items: MerchantProduct[]; offersAvailable: boolean; madeToOrderAvailable?: boolean }> {
+): Promise<{ items: MerchantProduct[]; offersAvailable: boolean; madeToOrderAvailable?: boolean; videoAvailable?: boolean }> {
   const table = storepromoClient().from("storepromo_products");
+  const withMedia = await table
+    .select(`${merchantProductFields},${offerFields},variants,inventory_revision,made_to_order,video_path`)
+    .eq("store_id", storeId)
+    .order("name");
+  if (!withMedia.error) {
+    return { items: withMedia.data, offersAvailable: true, madeToOrderAvailable: true, videoAvailable: true };
+  }
+  if (!isMissingColumn(withMedia.error.code)) throw withMedia.error;
+
   const withAvailability = await table
     .select(`${merchantProductFields},${offerFields},variants,inventory_revision,made_to_order`)
     .eq("store_id", storeId)
@@ -304,6 +379,9 @@ async function readPublicProductFields(withPublishedAt: boolean) {
     .order(withPublishedAt ? "published_at" : "name", { ascending: !withPublishedAt, nullsFirst: false })
     .order("id")
     .overrideTypes<Omit<ProductRow, "active">[], { merge: false }>();
+  const withMedia = await select(`${productFields},${offerFields},variants,made_to_order,video_path`);
+  if (!isMissingColumn(withMedia.error?.code)) return withMedia;
+
   const withAvailability = await select(`${productFields},${offerFields},variants,made_to_order`);
   if (!isMissingColumn(withAvailability.error?.code)) return withAvailability;
 
@@ -373,10 +451,11 @@ async function readPublicStores() {
 
 export async function readCatalog(): Promise<{ stores: Store[]; products: Product[] }> {
   const db = storepromoClient();
-  const [stores, products, promotions] = await Promise.all([
+  const [stores, products, promotions, fulfillment] = await Promise.all([
     readPublicStores(),
     readPublicProducts(),
     readDailyPromotions(),
+    readProductFulfillment(),
   ]);
   if (stores.error) throw stores.error;
   if (products.error) throw products.error;
@@ -389,8 +468,9 @@ export async function readCatalog(): Promise<{ stores: Store[]; products: Produc
       .map(({ image_path, ...product }) => ({
         ...product,
         ...promotions.details?.get(product.id),
+        fulfillment_mode: fulfillment?.get(product.id) ?? null,
         image_url: image_path
-          ? db.storage.from("storepromo-product-photos").getPublicUrl(image_path).data.publicUrl
+          ? db.storage.from(productPhotoBucket).getPublicUrl(image_path).data.publicUrl
           : null,
       })),
   };

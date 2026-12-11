@@ -1,9 +1,12 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { storeImageExtension } from "@/lib/storepromo-images";
+import {
+  prepareProductMedia, productMediaTypes, productPhotoTypes, ProductMediaError,
+  removeUnusedProductMedia, uploadProductMedia,
+} from "@/lib/storepromo-product-media";
 import { brl, readMerchantProducts, storepromoClient } from "@/lib/storepromo";
-import type { ProductOfferFields, Registration } from "@/lib/storepromo";
+import type { FulfillmentAvailability, ProductFulfillment, ProductOfferFields, Registration } from "@/lib/storepromo";
 import {
   defaultPromotionLabel,
   hasPromotionExpired,
@@ -18,7 +21,7 @@ import type { DailyPromotionFields, ProductCategory } from "@/lib/storepromo-off
 import { ProductInventory } from "./ProductInventory";
 import type { Inventory } from "./ProductInventory";
 
-const bucket = "storepromo-product-photos";
+
 
 function readOfferFields(form: FormData, price: number): ProductOfferFields | null {
   const category = String(form.get("category") ?? "");
@@ -143,12 +146,43 @@ const activeProductStatus: Record<Registration["status"], string> = {
   suspended: "Ativo · loja suspensa",
 };
 
+function FulfillmentField({
+  availability,
+  mode,
+}: {
+  availability: FulfillmentAvailability;
+  mode?: ProductFulfillment | null | undefined;
+}) {
+  return (
+    <label>
+      Entrega e retirada do produto
+      <select name="fulfillment_mode" defaultValue={mode ?? ""}>
+        <option value="">Conforme a loja</option>
+        {availability.pickup && <option value="pickup">Só retirada</option>}
+        {availability.delivery && <option value="delivery">Só entrega</option>}
+        {availability.pickup && availability.delivery && <option value="both">Retirada e entrega</option>}
+        {((mode === "pickup" && !availability.pickup) ||
+          (mode === "delivery" && !availability.delivery) ||
+          (mode === "both" && (!availability.pickup || !availability.delivery))) && (
+          <option value={mode} disabled>Modalidade anterior indisponível</option>
+        )}
+      </select>
+    </label>
+  );
+}
+
+function readFulfillment(value: FormDataEntryValue | null): ProductFulfillment | null {
+  return value === "pickup" || value === "delivery" || value === "both" ? value : null;
+}
+
 export function ProductManager({
   storeId,
   storeStatus,
+  availability,
 }: {
   storeId: string;
   storeStatus: Registration["status"];
+  availability?: FulfillmentAvailability;
 }) {
   const cache = useQueryClient();
   const queryKey = ["storepromo", "merchant-products", storeId];
@@ -159,13 +193,58 @@ export function ProductManager({
     queryKey,
     queryFn: () => readMerchantProducts(storeId),
   });
+  const videoAvailable = products.data?.videoAvailable === true;
+  const editFulfillment = products.data?.fulfillmentAvailable ? availability : undefined;
+
+  async function prepareUpload(file: FormDataEntryValue | null) {
+    if (!(file instanceof File)) throw new ProductMediaError("Selecione um arquivo.");
+    setMessage("Compactando a mídia…");
+    const media = await prepareProductMedia(file, videoAvailable);
+    setMessage("Enviando a mídia compactada…");
+    return uploadProductMedia(storeId, media, videoAvailable);
+  }
+
+  async function replaceMedia(
+    event: FormEvent<HTMLFormElement>,
+    product: { id: string; image_path: string | null; video_path?: string | null },
+  ) {
+    event.preventDefault();
+    if (busy) return;
+    const form = event.currentTarget;
+    setBusy(true);
+    try {
+      const next = await prepareUpload(new FormData(form).get("photo"));
+      let query = storepromoClient().from("storepromo_products").update(next)
+        .eq("id", product.id).eq("store_id", storeId);
+      query = product.image_path ? query.eq("image_path", product.image_path) : query.is("image_path", null);
+      if (videoAvailable) {
+        query = product.video_path ? query.eq("video_path", product.video_path) : query.is("video_path", null);
+      }
+      const { data, error } = await query.select("id").maybeSingle();
+      if (error || !data) {
+        if (!error || /^[0-9A-Z]{5}$/.test(error.code ?? "")) await removeUnusedProductMedia(next);
+        if (error) throw error;
+        setMessage("O anúncio mudou. Confira a mídia atual antes de tentar de novo.");
+      } else {
+        form.reset();
+        await removeUnusedProductMedia(product);
+        setMessage("Mídia do anúncio atualizada.");
+      }
+    } catch (error) {
+      setMessage(error instanceof ProductMediaError ? error.message : "Não foi possível confirmar a atualização da mídia.");
+    } finally {
+      void cache.invalidateQueries({ queryKey });
+      void cache.invalidateQueries({ queryKey: ["storepromo", "catalog"] });
+      setBusy(false);
+    }
+  }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const fields = new FormData(form);
     const price = parsePrice(String(fields.get("price")));
-    const photo = fields.get("photo");
+    if (busy) return;
     const onDemand = products.data?.madeToOrderAvailable === true && madeToOrder;
     const stock = onDemand ? 0 : Number(fields.get("stock"));
     if (price === null) {
@@ -187,21 +266,10 @@ export function ProductManager({
       setMessage(invalidExpiry);
       return;
     }
-    const extension = storeImageExtension(photo);
-    if (!(photo instanceof File) || !extension) {
-      setMessage("Selecione uma foto JPG, PNG ou WebP de até 5 MB.");
-      return;
-    }
-    setMessage("");
     setBusy(true);
-    const db = storepromoClient();
-    const imagePath = storeId + "/" + crypto.randomUUID() + "." + extension;
     try {
-      const upload = await db.storage
-        .from(bucket)
-        .upload(imagePath, photo, { contentType: photo.type });
-      if (upload.error) throw upload.error;
-      const { error } = await db.from("storepromo_products").insert({
+      const media = await prepareUpload(fields.get("photo"));
+      const { error } = await storepromoClient().from("storepromo_products").insert({
         store_id: storeId,
         name: String(fields.get("name")).trim(),
         description: String(fields.get("description")).trim(),
@@ -209,24 +277,25 @@ export function ProductManager({
         ...offer,
         ...promotion,
         ...expiry,
+        ...(editFulfillment ? { fulfillment_mode: readFulfillment(fields.get("fulfillment_mode")) } : {}),
         ...(onDemand ? { made_to_order: true } : {}),
         stock,
-        image_path: imagePath,
+        ...media,
       });
       if (error) {
         // A rejected write with a PostgreSQL error code confirms that no row uses the upload.
         if (/^[0-9A-Z]{5}$/.test(error.code ?? ""))
-          await db.storage.from(bucket).remove([imagePath]);
+          await removeUnusedProductMedia(media);
         throw error;
       }
       form.reset();
       setMadeToOrder(false);
       setMessage("Produto salvo como rascunho.");
       void cache.invalidateQueries({ queryKey });
-    } catch {
-      setMessage(
-        "Não foi possível confirmar o cadastro. Confira a lista antes de tentar novamente.",
-      );
+    } catch (error) {
+      setMessage(error instanceof ProductMediaError
+        ? error.message
+        : "Não foi possível confirmar o cadastro. Confira a lista antes de tentar novamente.");
       void cache.invalidateQueries({ queryKey });
     } finally {
       setBusy(false);
@@ -304,6 +373,32 @@ export function ProductManager({
     }
   }
 
+  async function saveFulfillment(event: FormEvent<HTMLFormElement>, id: string) {
+    event.preventDefault();
+    if (busy) return;
+    const value = new FormData(event.currentTarget).get("fulfillment_mode");
+    if (value === null) {
+      setMessage("Escolha uma modalidade disponível para o produto.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { error } = await storepromoClient().from("storepromo_products")
+        .update({ fulfillment_mode: readFulfillment(value) })
+        .eq("id", id).eq("store_id", storeId).select("id").single();
+      if (error) throw error;
+      await Promise.all([
+        cache.invalidateQueries({ queryKey }),
+        cache.invalidateQueries({ queryKey: ["storepromo", "catalog"] }),
+      ]);
+      setMessage("Modalidade do produto atualizada.");
+    } catch {
+      setMessage("Não foi possível salvar a modalidade do produto.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveInventory(id: string, revision: number, inventory: Inventory) {
     if (busy) return;
     setBusy(true);
@@ -355,6 +450,10 @@ export function ProductManager({
           Preço normal em reais
           <input name="price" inputMode="decimal" placeholder="29,90" required />
         </label>
+        {editFulfillment && <FulfillmentField availability={editFulfillment} />}
+        {availability && products.data?.fulfillmentAvailable === false && (
+          <p className="sp-demo">Entrega e retirada seguem as opções da loja até a atualização do Supabase.</p>
+        )}
         {products.data?.offersAvailable && <OfferFields />}
         {products.data?.dailyPromotionsAvailable && <DailyPromotionInputs />}
         {products.data?.promotionExpiryAvailable && <PromotionExpiryInput />}
@@ -392,10 +491,7 @@ export function ProductManager({
             required={!madeToOrder}
           />
         </label>
-        <label>
-          Foto do produto
-          <input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required />
-        </label>
+        <ProductMediaInput videoAvailable={videoAvailable} busy={busy} />
         <button className="sp-button" disabled={busy}>
           Adicionar produto
         </button>
@@ -432,6 +528,25 @@ export function ProductManager({
                   <p>{hasPromotionExpired(product)
                     ? "Promoção encerrada"
                     : "Preço promocional " + brl.format(product.sale_price_cents / 100)}</p>
+                )}
+                {editFulfillment && (
+                  <details className="mt-2">
+                    <summary className="sp-shop-link cursor-pointer">Editar entrega e retirada</summary>
+                    <form className="sp-form" onSubmit={(event) => void saveFulfillment(event, product.id)}>
+                      <FulfillmentField availability={editFulfillment} mode={product.fulfillment_mode} />
+                      <button type="submit" className="sp-outline" disabled={busy}>Salvar modalidade</button>
+                    </form>
+                  </details>
+                )}
+                {videoAvailable && (
+                  <details className="mt-2">
+                    <summary className="sp-shop-link cursor-pointer">Editar mídia</summary>
+                    <form className="sp-form" onSubmit={(event) => void replaceMedia(event, product)}>
+                      {product.video_path && <p>O anúncio tem um vídeo com capa.</p>}
+                      <ProductMediaInput videoAvailable={videoAvailable} busy={busy} />
+                      <button type="submit" className="sp-outline" disabled={busy}>Salvar mídia</button>
+                    </form>
+                  </details>
                 )}
                 {revision !== undefined && (
                   <details className="mt-2">
@@ -481,5 +596,17 @@ export function ProductManager({
         </ul>
       )}
     </section>
+  );
+}
+
+
+function ProductMediaInput({ videoAvailable, busy }: { videoAvailable: boolean; busy: boolean }) {
+  return (
+    <label>
+      {videoAvailable ? "Foto ou vídeo do produto" : "Foto do produto"}
+      <input name="photo" type="file"
+        accept={videoAvailable ? productMediaTypes : productPhotoTypes} disabled={busy} required />
+      {videoAvailable && <small>Vídeo de até 8 segundos. A capa é gerada automaticamente e o vídeo fica sem áudio.</small>}
+    </label>
   );
 }
