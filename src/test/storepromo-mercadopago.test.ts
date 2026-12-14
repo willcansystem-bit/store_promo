@@ -1,3 +1,4 @@
+import { serveCheckout } from "../../supabase/functions/storepromo-checkout/handler";
 import { createHmac } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
 import { handleStorePromoCheckout } from "@/lib/storepromo-checkout.server";
@@ -85,7 +86,10 @@ it("considera pago somente o valor integral creditado em reais", async () => {
   await expect(fetchMercadoPagoOrder("test-token", id)).rejects.toThrow();
 });
 
-it("autoriza o comprador, usa o preço reservado e confirma pelo webhook", async () => {
+it.each(["pickup", "legacy", "cart", "edge"])("autoriza a compra, reserva e confirma pelo webhook (%s)", async (mode) => {
+  const edge = mode === "edge";
+  const scheduled = edge || mode === "cart" ? "cart" : mode === "pickup";
+  const pickup = { name: "Ana", date: "2099-04-20", time: "14:30" };
   const databaseKey = "sb_secret_simulated";
   const signingSecret = "local-webhook-signature";
   const storeId = "cbad715b-2520-4278-8463-ed0dc127dcbc";
@@ -111,13 +115,23 @@ it("autoriza o comprador, usa o preço reservado e confirma pelo webhook", async
       expect(url.searchParams.get("user_id")).toBe("eq." + buyerId);
       return Response.json(hasProfile ? [{ user_id: buyerId }] : []);
     }
-    if (url.pathname.endsWith("/storepromo_reserve_checkout")) {
+    if (url.pathname.endsWith("/storepromo_reserve_cart")) {
+      expect(scheduled).toBe("cart");
+      expect(JSON.parse(String(init?.body))).toMatchObject({ p_buyer: buyerId, p_pickup: pickup });
+      const base = { payment_group: reference, checkout_url: null, created_at: new Date().toISOString() };
+      return Response.json([
+        { ...base, id: reference, item_name: "Café", quantity: 1, unit_price_cents: 1980, total_cents: 1980 },
+        { ...base, id: productId, item_name: "Filtro", quantity: 2, unit_price_cents: 1000, total_cents: 2000 },
+      ]);
+    }
+    if (url.pathname.endsWith(scheduled ? "/storepromo_reserve_pickup" : "/storepromo_reserve_checkout")) {
       expect(hasProfile).toBe(true);
       expect(headers.get("Authorization")).toBeNull();
       expect(headers.get("apikey")).toBe(databaseKey);
       expect(JSON.parse(String(init?.body))).toMatchObject({
         p_buyer: buyerId,
         p_product: productId,
+        ...(scheduled ? { p_name: pickup.name, p_date: pickup.date, p_time: pickup.time } : {}),
       });
       return Response.json({
         id: reference,
@@ -130,7 +144,16 @@ it("autoriza o comprador, usa o preço reservado e confirma pelo webhook", async
       });
     }
     if (url.pathname === "/v1/orders" && init?.method === "POST") {
+      if (edge) expect(JSON.parse(String(init.body)).config.online.success_url)
+        .toBe("https://store.supabase.example/functions/v1/storepromo-checkout/retorno");
       expect(JSON.parse(String(init.body)).total_amount).toBe("39.80");
+      if (scheduled === "cart") {
+        expect(headers.get("X-Idempotency-Key")).toBe(reference);
+        expect(JSON.parse(String(init.body)).items).toEqual([
+          { title: "Café", quantity: 1, unit_price: "19.80" },
+          { title: "Filtro", quantity: 2, unit_price: "10.00" },
+        ]);
+      }
       return Response.json(order);
     }
     if (url.pathname === "/v1/orders/" + id) {
@@ -148,23 +171,42 @@ it("autoriza o comprador, usa o preço reservado e confirma pelo webhook", async
     throw new Error("Rota inesperada no teste: " + url.pathname);
   });
   vi.stubGlobal("fetch", mockFetch);
-  const path = "/api/storepromo/checkout";
+  const path = edge ? "/functions/v1/storepromo-checkout" : "/api/storepromo/checkout";
+  const edgeSecrets: Record<string, string> = {
+    SUPABASE_URL: "https://store.supabase.example",
+    SUPABASE_SECRET_KEYS: JSON.stringify({ default: databaseKey }),
+    STOREPROMO_CHECKOUT_STORE_ID: storeId,
+    STOREPROMO_MERCADO_PAGO_ACCESS_TOKEN: "test-provider",
+    STOREPROMO_MERCADO_PAGO_WEBHOOK_SECRET: signingSecret,
+    STOREPROMO_MERCADO_PAGO_SELLER_ID: "91827364",
+  };
+  const dispatch = (request: Request, route: string) => edge
+    ? serveCheckout(request, key => edgeSecrets[key])
+    : handleStorePromoCheckout(request, route);
   const start = new Request("https://market.example" + path, {
     method: "POST",
     headers: { Authorization: "Bearer buyer-session", "Content-Type": "application/json" },
-    body: JSON.stringify({ storeId, productId, variantId: null, quantity: 2, total_cents: 1 }),
+    body: JSON.stringify({
+      storeId, productId, variantId: null, quantity: 2, total_cents: 1,
+      ...(scheduled === "cart" ? {
+        items: [
+          { product: productId, variant: null, quantity: 1, method: "pickup" },
+          { product: reference, variant: null, quantity: 2, method: "pickup" },
+        ], pickup,
+      } : scheduled ? { fulfillment: { method: "pickup", pickup } } : {}),
+    }),
   });
-  const incomplete = await handleStorePromoCheckout(start.clone(), path);
+  const incomplete = await dispatch(start.clone(), path);
   expect(incomplete.status).toBe(409);
   expect(await incomplete.json()).toMatchObject({ code: "buyer_profile_required" });
   expect(states).toEqual([]);
   hasProfile = true;
-  const result = await handleStorePromoCheckout(start, path);
+  const result = await dispatch(start, path);
   expect(result.status).toBe(200);
   expect(await result.json()).toEqual({ url: checkoutUrl });
   expect(states).toEqual(["pending"]);
 
-  const webhookPath = "/api/storepromo/mercadopago/webhook";
+  const webhookPath = edge ? path + "/webhook" : "/api/storepromo/mercadopago/webhook";
   const webhookUrl = "https://market.example" + webhookPath + "?type=order&data.id=" + id;
   const ts = "1742505638683";
   const requestId = "webhook-request";
@@ -172,7 +214,7 @@ it("autoriza o comprador, usa o preço reservado e confirma pelo webhook", async
     .update(`id:${id.toLowerCase()};request-id:${requestId};ts:${ts};`)
     .digest("hex");
   expect(
-    (await handleStorePromoCheckout(new Request(webhookUrl, { method: "POST" }), webhookPath))
+    (await dispatch(new Request(webhookUrl, { method: "POST" }), webhookPath))
       .status,
   ).toBe(401);
   expect(states).toEqual(["pending"]);
@@ -180,6 +222,6 @@ it("autoriza o comprador, usa o preço reservado e confirma pelo webhook", async
     method: "POST",
     headers: { "x-request-id": requestId, "x-signature": `ts=${ts},v1=${signature}` },
   });
-  expect((await handleStorePromoCheckout(hook, webhookPath)).status).toBe(200);
+  expect((await dispatch(hook, webhookPath)).status).toBe(200);
   expect(states).toEqual(["pending", "paid"]);
 });

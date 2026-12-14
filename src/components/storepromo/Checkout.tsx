@@ -7,11 +7,12 @@ import { brl, demo, productAvailability, storepromoClient } from "@/lib/storepro
 import { demoBuyerId, useBuyerProfile } from "@/lib/storepromo-buyer";
 import { getProductOffer } from "@/lib/storepromo-offers";
 import { openStorePromoPayment } from "@/lib/storepromo-mobile";
+import { PickupFields, validatePickup } from "./PickupFields";
 import { BuyerAddress, BuyerAddressInputs } from "./BuyerProfile";
 import { useMarketViewer } from "@/lib/storepromo-cart";
 import { demoOrdersKey, readDemoOrders, saveDemoOrders } from "@/lib/storepromo-demo-orders";
 import {
-  buyerAddressSchema, fulfillmentLabels, fulfillmentSteps, orderStatuses,
+  pickupSummary, buyerAddressSchema, fulfillmentLabels, fulfillmentSteps, orderStatuses,
   type FulfillmentMethod, type OrderAddress, type OrderTracking,
 } from "@/lib/storepromo-order";
 import {
@@ -55,6 +56,7 @@ export function ProductCheckout({
   const [variantId, setVariantId] = useState("");
   const [chosenMethod, setMethod] = useState<FulfillmentMethod>("pickup");
   const method = available[chosenMethod] ? chosenMethod : available.pickup ? "pickup" : "delivery";
+  const [pickup, setPickup] = useState({ name: "", date: "", time: "" });
   const [addressChoice, setAddressChoice] = useState<"saved" | "other">();
   const [busy, setBusy] = useState(false);
   const [needsLogin, setNeedsLogin] = useState(false);
@@ -80,14 +82,21 @@ export function ProductCheckout({
       setMessage("Confira a opção e a quantidade disponível.");
       return;
     }
-    let address: OrderAddress | undefined;
+    let fulfillment: { method: "delivery"; address: OrderAddress } | { method: "pickup"; pickup: typeof pickup };
     if (method === "delivery") {
       const parsed = buyerAddressSchema.safeParse(alternateAddress ? Object.fromEntries(fields) : profile.data);
       if (!parsed.success) {
         setMessage("Confira o nome do destinatário e o endereço de entrega.");
         return;
       }
-      address = parsed.data;
+      fulfillment = { method, address: parsed.data };
+    } else {
+      const result = validatePickup(pickup, shop.name, simulation);
+      if (!result.data) {
+        setMessage(result.error);
+        return;
+      }
+      fulfillment = { method, pickup: result.data };
     }
     setBusy(true);
     setNeedsLogin(false);
@@ -105,7 +114,7 @@ export function ProductCheckout({
           method: methodValue === "Cartão" ? "Cartão" as const : "Pix" as const,
           productId: product.id,
           fulfillmentMethod: method,
-          address,
+          ...(fulfillment.method === "pickup" ? { pickup: fulfillment.pickup } : { address: fulfillment.address }),
         };
         cache.setQueryData(demoOrdersKey, saveDemoOrders([order]));
         setDemoOrderSaved(true);
@@ -114,7 +123,7 @@ export function ProductCheckout({
 
       const result = await requestProductPayment({
         storeId: product.store_id, productId: product.id, variantId: selected?.id ?? null,
-        quantity: units, ...(method === "delivery" && address ? { fulfillment: { method, address } } : {}),
+        quantity: units, fulfillment,
       });
       if (result.code === "login_required") {
         setNeedsLogin(true);
@@ -192,7 +201,15 @@ export function ProductCheckout({
                 </fieldset>
               ) : profile.data && <BuyerAddress profile={profile.data} />}
             </>
-          ) : simulation && profile.data && <BuyerAddress profile={profile.data} />}
+          ) : (
+            <>
+              {simulation && profile.data && <BuyerAddress profile={profile.data} />}
+              {!incompleteDemoProfile && (
+                <PickupFields store={shop.name} value={pickup} onChange={setPickup}
+                  simulation={simulation} disabled={busy || demoOrderSaved} />
+              )}
+            </>
+          )}
           {variants.length > 0 && (
             <label>
               Opção
@@ -397,13 +414,17 @@ export function BuyerCheckoutOrders({ buyerId }: { buyerId: string }) {
                 </p>
                 <p>{orderStatuses[order.status] ?? "Aguardando atualização"}</p>
                 <OrderProgress order={order} />
+                {order.payment_group && order.payment_total_cents && (
+                  <p>Compra conjunta {order.payment_group.slice(0, 8)} · Total {brl.format(order.payment_total_cents / 100)}</p>
+                )}
+                {order.pickup_details && <p>{pickupSummary(order.pickup_details)}</p>}
                 {order.buyer_note && <p>Recado para a loja: {order.buyer_note}</p>}
                 {order.delivery_address && <BuyerAddress profile={order.delivery_address} />}
                 <small>Pedido {order.id}</small>
               </div>
               {order.checkout_url && (
                 <a href={order.checkout_url} className="sp-outline">
-                  Abrir pagamento
+                  {order.payment_group ? "Abrir pagamento conjunto" : "Abrir pagamento"}
                 </a>
               )}
             </li>

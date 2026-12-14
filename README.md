@@ -37,7 +37,7 @@ Os projetos nativos ficam em `android/` e `ios/`. Use o [guia de publicação m�
 
 Após entrar na área do comprador, complete o nome e o endereço em **Minha conta**. O cadastro fica vinculado à conta e é exigido pelo servidor antes de abrir um pagamento real. Aplique a [migração do cadastro do comprador](supabase/migrations/202612080003_storepromo_buyer_profiles.sql) no Supabase antes de homologar esse fluxo.
 
-Na demonstração, abra **Minha conta**, use os dados de exemplo e salve. No perfil do **Café da Esquina**, abra **Simular compra**, escolha uma variante, selecione Pix ou cartão de teste e confirme. **Meus pedidos de teste** guarda o pedido na sessão da aba. A simulação usa o cadastro fictício salvo e funciona sem cobrança, reserva de estoque ou chamadas ao Mercado Pago.
+Na demonstração, abra **Minha conta**, use os dados de exemplo e salve. No perfil do **Café da Esquina**, abra **Simular compra**, escolha uma variante, informe quem vai retirar e sugira uma data e um horário futuros ou escolha a entrega. Selecione Pix ou cartão de teste e confirme. **Meus pedidos de teste** guarda o pedido na sessão da aba. A simulação usa o cadastro fictício salvo e funciona sem cobrança, reserva de estoque ou chamadas ao Mercado Pago.
 
 ## Homologar cadastro e catálogo
 
@@ -87,7 +87,19 @@ Para corrigir o nome exibido no login Google, confira o Client ID configurado no
 
 ## Pagamento por Pix ou cartão
 
-O piloto usa o [Checkout Pro via Orders do Mercado Pago](https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-orders/create-order) para compra de um produto por vez, com retirada gratuita. O titular da conta Mercado Pago deve ser o recebedor da loja piloto. O pagamento com cartão é em uma parcela. A vitrine mostra o botão em produtos com estoque na página dessa loja.
+O piloto usa o [Checkout Pro via Orders do Mercado Pago](https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-orders/create-order) para compra direta ou pagamento conjunto de até 20 itens da mesma loja. O carrinho permite combinar entrega e retirada. O valor cobrado inclui apenas os produtos. Combine eventual custo de entrega com a loja. A compra conjunta requer a [migração do carrinho](supabase/migrations/202612140002_storepromo_cart_payment.sql) após a de retirada. O titular da conta Mercado Pago deve ser o recebedor da loja piloto. O pagamento com cartão é em uma parcela. A vitrine mostra o botão em produtos com estoque na página dessa loja.
+
+Para Android e iOS, siga o [checkout móvel no Supabase](docs/PUBLICACAO-MOBILE.md#checkout-no-supabase). As instruções de servidor Node abaixo se aplicam à versão web.
+
+Para verificar a configuração local no PowerShell, execute na raiz do repositório com Node.js 22.23 ou posterior.
+
+```powershell
+npm.cmd run checkout:check
+```
+
+O comando lê as variáveis do processo e do arquivo local `.env.local`, lista campos ausentes ou inválidos e consulta a loja piloto e os produtos disponíveis com a chave pública. O código de saída 1 indica pendências. O diagnóstico não faz cobranças, reservas nem autenticação no Mercado Pago. O resultado positivo ainda exige testar as credenciais, o webhook e o retorno no ambiente publicado.
+
+Sem uma URL HTTPS pública e uma aplicação de teste no Mercado Pago, use a demonstração local. Para homologar, publique o servidor Node em um endereço HTTPS estável. Pode ser o endereço fornecido pela hospedagem. Configure os segredos diretamente no servidor e mantenha-os fora do Git.
 
 1. Aplique a [migração do checkout](supabase/migrations/202612070003_storepromo_checkout.sql) no Supabase do StorePromo, depois das migrações de catálogo, localização, ofertas e variantes.
 2. Configure no servidor o domínio público HTTPS em `STOREPROMO_CHECKOUT_ORIGIN`, o UUID da loja aprovada em `STOREPROMO_CHECKOUT_STORE_ID` e uma chave secreta do Supabase StorePromo em `STOREPROMO_CHECKOUT_SUPABASE_KEY`. A URL pública do Supabase deve ser a mesma do build. No servidor Node, carregue o arquivo de ambiente local com `node --env-file=.env.local .output/server/index.mjs` ou configure as variáveis no provedor de hospedagem.
@@ -95,7 +107,7 @@ O piloto usa o [Checkout Pro via Orders do Mercado Pago](https://www.mercadopago
 4. Em **Configuração de Webhooks**, selecione **Teste**, cadastre `https://SEU-DOMINIO/api/storepromo/mercadopago/webhook` e escolha o evento **Order (Mercado Pago)**. Salve a assinatura em `STOREPROMO_MERCADO_PAGO_WEBHOOK_SECRET` no servidor e cadastre o domínio HTTPS de retorno do Google no Supabase para `/conta`. [Webhooks do Checkout Pro](https://www.mercadopago.com.br/developers/pt/docs/checkout-pro-orders/notifications).
 5. Antes de habilitar produção, faça uma compra por cartão e outra por Pix com contas de teste disponíveis para essa integração. Acompanhe o status em **Minha conta → Meus pedidos**. Confira o número do pedido com a referência externa no Mercado Pago antes da retirada. Revise pagamentos estornados, contestados ou recebidos depois do fim da reserva no painel do provedor antes de liberar o produto.
 
-Cada pedido guarda o preço do catálogo e reserva o estoque por até 24 horas e 10 minutos. A janela inclui a tolerância para criar a order do Mercado Pago, que é válida por 24 horas. O retorno do navegador mostra **Meus pedidos**. A confirmação depende do webhook assinado e da consulta do valor, moeda e recebedor no Mercado Pago. Split, entrega, cupons e pontos seguem pendentes no checkout.
+Cada pedido guarda o preço do catálogo e reserva o estoque por até 24 horas e 10 minutos. A janela inclui a tolerância para criar a order do Mercado Pago, que é válida por 24 horas. O retorno do navegador mostra **Meus pedidos**. A confirmação depende do webhook assinado e da consulta do valor, moeda e recebedor no Mercado Pago. O custo de entrega é combinado com a loja. Split, cupons e pontos seguem pendentes no checkout conectado.
 
 ## Mídia dos anúncios
 
@@ -105,7 +117,7 @@ Os arquivos ficam no Supabase Storage. A vitrine usa a foto ou capa e solicita o
 
 ## Carrinho, pedidos e mensagens
 
-O carrinho guarda os itens deste comprador no aparelho e os agrupa por loja. É possível selecionar cada produto, uma loja inteira ou todos os itens disponíveis, editar quantidades e opções e revisar apenas os selecionados. O pagamento é feito por item da loja habilitada. Ao escolher entrega, o comprador pode usar o endereço cadastrado ou informar outro para aquele pedido. A cidade selecionada na vitrine filtra as ofertas e pode ser alterada a qualquer momento.
+O carrinho guarda os itens deste comprador no aparelho e os agrupa por loja. É possível selecionar cada produto, uma loja inteira ou todos os itens disponíveis, editar quantidades e opções e revisar apenas os selecionados. O pagamento pode reunir até 20 itens da mesma loja habilitada, com escolha de entrega ou retirada por item. Ao escolher entrega, o comprador pode usar o endereço cadastrado ou informar outro para aquele pedido. A cidade selecionada na vitrine filtra as ofertas e pode ser alterada a qualquer momento.
 
 Para homologar no Supabase, aplique as migrações de [pedidos e vendas](supabase/migrations/202612110001_storepromo_order_experience.sql) e [mensagens privadas](supabase/migrations/202612110002_storepromo_product_messages.sql) após as migrações anteriores. Verifique a publicação `supabase_realtime` nas tabelas de pedidos e conversas. Um pagamento confirmado entra na contagem de unidades vendidas. A loja muda as etapas em **Pedidos da loja**, o comprador acompanha em **Meus pedidos** e ambos podem conversar pelo ícone de **Mensagens**.
 

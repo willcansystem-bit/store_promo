@@ -28,15 +28,25 @@ Passaram 117 testes, TypeScript e os builds web e móvel. A vitrine e a lista de
 
 - Instale as dependências do repositório pelo `bun.lock` com Node.js 22 ou posterior.
 - Confirme o identificador **com.storepromo.app** antes de cadastrar qualquer versão nas lojas. Foi escolhido para esta preparação. Se o identificador definitivo mudar, atualize `capacitor.config.json`, `android/app/build.gradle`, o pacote de `MainActivity.java`, o Bundle ID no Xcode e o esquema em `src/lib/storepromo-mobile.ts`.
-- Para uma versão conectada, defina em `.env.mobile.local` somente as variáveis públicas do StorePromo. Use a URL pública do Supabase, a chave publicável e a origem HTTPS do servidor Nitro. As chaves privadas e os tokens de checkout ficam no servidor.
+- Para uma versão conectada, defina em `.env.mobile.local` somente as variáveis públicas do StorePromo. Use a URL pública e a chave publicável do Supabase. O app deriva a URL de checkout do projeto. As chaves privadas e os tokens de pagamento ficam no Supabase.
 
 ```dotenv
 VITE_STOREPROMO_SUPABASE_URL=
 VITE_STOREPROMO_SUPABASE_PUBLISHABLE_KEY=
-VITE_STOREPROMO_API_ORIGIN=
 ```
 
 Sem as variáveis do Supabase, o pacote de teste abre a demonstração. Para o Google no app nativo, habilite o provedor no Supabase e adicione aos endereços de redirecionamento `com.storepromo.app://auth/conta`, `com.storepromo.app://auth/vender` e `com.storepromo.app://auth/admin`. Teste entrada, cancelamento e retorno com app aberto e fechado.
+
+## Checkout no Supabase
+
+O app chama `/functions/v1/storepromo-checkout` no projeto configurado na compilação. O checkout móvel dispensa o servidor web. O endpoint Node em `/api/storepromo/checkout` continua disponível para a versão web.
+
+1. Confira o projeto StorePromo antes de publicar. A função em `supabase/functions/storepromo-checkout` reutiliza os módulos de servidor em `src/lib`. Execute `deno test --config supabase/functions/storepromo-checkout/deno.json supabase/functions/storepromo-checkout/handler_test.ts` na raiz.
+   Para o editor do painel, execute `npm.cmd run checkout:edge` na raiz com as dependências instaladas e use o conteúdo de `dist/edge/storepromo-checkout/index.ts`. O arquivo reúne a função e os módulos compartilhados sem incluir o ambiente local.
+2. A configuração `verify_jwt = false` é exclusiva dessa função. O próprio código exige sessão via `auth.getUser` nas compras e no histórico. A assinatura do webhook é validada antes de consultar a order no Mercado Pago.
+3. Em Edge Functions → Secrets, configure `STOREPROMO_CHECKOUT_STORE_ID`, `STOREPROMO_MERCADO_PAGO_SELLER_ID`, `STOREPROMO_MERCADO_PAGO_ACCESS_TOKEN` e `STOREPROMO_MERCADO_PAGO_WEBHOOK_SECRET`. Use credenciais de teste na homologação. A função usa `SUPABASE_URL` e a chave default de `SUPABASE_SECRET_KEYS` do ambiente. Se necessário, configure `STOREPROMO_CHECKOUT_SUPABASE_KEY` apenas nos segredos da função. Sem configuração completa a consulta pública retorna `{"storeId":null}`.
+4. Configure o evento de order no Mercado Pago com a URL `https://ktpdyrzndjirifynfsep.supabase.co/functions/v1/storepromo-checkout/webhook`. O retorno HTTPS em `/functions/v1/storepromo-checkout/retorno` redireciona para `com.storepromo.app://auth/conta?pagamento=retorno`. O app abre Meus pedidos e consulta o estado do pagamento. O redirecionamento não confirma a compra.
+5. Gere e instale uma nova versão conectada. Teste a volta ao app aberto e fechado, notificações repetidas, recusa de assinatura inválida e atualização do estoque com contas de teste.
 
 ## Google Play
 

@@ -1,3 +1,4 @@
+import { pickupSummary } from "@/lib/storepromo-order";
 import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { brl, storepromoClient } from "@/lib/storepromo";
@@ -35,7 +36,11 @@ export function SellerOrders({ storeId }: { storeId: string }) {
           .order("created_at", { ascending: false })
           .limit(30)
           .overrideTypes<SellerOrder[], { merge: false }>();
-      let result = await orders(fields + ",buyer_note");
+      let result = await orders(fields + ",buyer_note,pickup_details,payment_group,payment_total_cents");
+      if (result.error && ["42703", "PGRST204"].includes(result.error.code))
+        result = await orders(fields + ",buyer_note,pickup_details");
+      if (result.error && ["42703", "PGRST204"].includes(result.error.code))
+        result = await orders(fields + ",buyer_note");
       if (result.error && ["42703", "PGRST204"].includes(result.error.code))
         result = await orders(fields);
       if (result.error) throw result.error;
@@ -106,6 +111,10 @@ export function SellerOrders({ storeId }: { storeId: string }) {
                   {order.quantity} un. · {brl.format(order.total_cents / 100)}
                 </p>
                 {from && <p>{fulfillmentLabels[from]}</p>}
+                {order.payment_group && order.payment_total_cents && (
+                  <p>Compra conjunta {order.payment_group.slice(0, 8)} · Total {brl.format(order.payment_total_cents / 100)}</p>
+                )}
+                {order.pickup_details && <p>{pickupSummary(order.pickup_details)}</p>}
                 {order.buyer_note && <p>Recado do comprador: {order.buyer_note}</p>}
                 {order.delivery_address && <BuyerAddress profile={order.delivery_address} />}
                 {from && next && (

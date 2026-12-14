@@ -28,6 +28,13 @@ async function handleReturn(value: string) {
     return;
   }
   if (url.protocol !== scheme + ":" || url.hostname !== callbackHost) return;
+  if (url.pathname === "/conta" && url.searchParams.get("pagamento") === "retorno") {
+    // O link só navega. A confirmação vem da consulta autenticada dos pedidos.
+    const { Browser } = await import("@capacitor/browser");
+    await Browser.close().catch(() => {});
+    window.location.replace("/conta#pedidos");
+    return;
+  }
   const emailAction = url.searchParams.get("email");
   if (url.pathname === "/conta" && (emailAction === "confirmar" || emailAction === "recuperar")) {
     const pendingEmailKey = "storepromo:mobile-email-" + emailAction;
@@ -92,6 +99,7 @@ export async function openNativeGoogle(path: AuthPath, queryParams: Record<strin
 
 export async function openStorePromoPayment(url: string) {
   if (isNativeStorePromo()) {
+    await initializeLogin();
     const { Browser } = await import("@capacitor/browser");
     await Browser.open({ url });
   } else {

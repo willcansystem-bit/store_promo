@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { brazilianStates } from "./storepromo-address";
+import { brazilianStates } from "./storepromo-address.ts";
 
 export const buyerAddressSchema = z.object({
   full_name: z.string().trim().min(2).max(120),
@@ -47,7 +47,23 @@ export const fulfillmentSteps: Record<FulfillmentMethod, readonly FulfillmentSta
   delivery: ["preparing", "shipped", "delivered"],
 };
 
+export const pickupDetailsSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  date: z.iso.date(),
+  time: z.iso.time({ precision: -1 }),
+});
+
+export type PickupDetails = z.infer<typeof pickupDetailsSchema>;
+
+export function pickupSummary(details: PickupDetails) {
+  return "Retirada sugerida em " + details.date.split("-").reverse().join("/") +
+    " às " + details.time + " (Brasília) · Quem vai retirar: " + details.name;
+}
+
 export type OrderTracking = {
+  payment_group?: string | null;
+  payment_total_cents?: number | null;
+  pickup_details?: PickupDetails | null;
   fulfillment_method: FulfillmentMethod | null;
   fulfillment_status: FulfillmentStatus | null;
   fulfillment_updated_at: string | null;

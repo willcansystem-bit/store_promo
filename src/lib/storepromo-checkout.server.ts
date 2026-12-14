@@ -1,18 +1,33 @@
+import { checkCheckoutConfig } from "./storepromo-checkout-config.server.ts";
 import { createClient } from "@supabase/supabase-js";
 import { z } from "zod";
-import { buyerAddressSchema, type OrderAddress, type OrderTracking } from "./storepromo-order";
+import { pickupDetailsSchema, buyerAddressSchema, type OrderAddress, type OrderTracking } from "./storepromo-order.ts";
 import {
   checkoutLink,
   createMercadoPagoOrder,
   fetchMercadoPagoOrder,
   providerOrderState,
   signedOrderId,
-} from "./storepromo-mercadopago.server";
-import type { MercadoPagoOrder } from "./storepromo-mercadopago.server";
+} from "./storepromo-mercadopago.server.ts";
+import type { MercadoPagoOrder } from "./storepromo-mercadopago.server.ts";
 
 const checkoutPath = "/api/storepromo/checkout";
 const webhookPath = "/api/storepromo/mercadopago/webhook";
 const uuid = z.uuid();
+const cartInput = z.object({
+  storeId: uuid,
+  items: z.array(z.object({
+    product: uuid, variant: uuid.nullable(),
+    quantity: z.number().int().min(1).max(20),
+    method: z.enum(["pickup", "delivery"]),
+  })).min(2).max(20),
+  pickup: pickupDetailsSchema.optional(),
+  address: buyerAddressSchema.optional(),
+  note: z.string().trim().max(300).optional(),
+}).refine(({ items, pickup, address }) =>
+  items.some(item => item.method === "pickup") === Boolean(pickup) &&
+  items.some(item => item.method === "delivery") === Boolean(address)
+);
 const checkoutInput = z.object({
   productId: uuid,
   storeId: uuid,
@@ -20,7 +35,7 @@ const checkoutInput = z.object({
   quantity: z.number().int().min(1).max(20),
   note: z.string().trim().max(300).optional(),
   fulfillment: z.discriminatedUnion("method", [
-    z.object({ method: z.literal("pickup") }),
+    z.object({ method: z.literal("pickup"), pickup: pickupDetailsSchema }),
     z.object({ method: z.literal("delivery"), address: buyerAddressSchema.optional() }),
   ]).optional(),
 });
@@ -76,6 +91,27 @@ type Database = {
         };
         Returns: Order[];
       };
+      storepromo_reserve_pickup: {
+        Args: Database["public"]["Functions"]["storepromo_reserve_checkout"]["Args"] & {
+          p_name: string;
+          p_date: string;
+          p_time: string;
+          p_note: string | null;
+        };
+        Returns: Order[];
+      };
+      storepromo_reserve_cart: {
+        Args: {
+          p_buyer: string;
+          p_store: string;
+          p_recipient: string;
+          p_items: z.infer<typeof cartInput>["items"];
+          p_address: OrderAddress | null;
+          p_pickup: z.infer<typeof pickupDetailsSchema> | null;
+          p_note: string | null;
+        };
+        Returns: Order[];
+      };
       storepromo_sync_checkout: {
         Args: {
           p_order: string;
@@ -92,36 +128,7 @@ type Database = {
   };
 };
 
-function paymentConfig() {
-  const {
-    VITE_STOREPROMO_SUPABASE_URL: supabaseUrl,
-    STOREPROMO_CHECKOUT_SUPABASE_KEY: databaseKey,
-    STOREPROMO_CHECKOUT_STORE_ID: storeId,
-    STOREPROMO_CHECKOUT_ORIGIN: origin,
-    STOREPROMO_MERCADO_PAGO_ACCESS_TOKEN: token,
-    STOREPROMO_MERCADO_PAGO_WEBHOOK_SECRET: signingSecret,
-    STOREPROMO_MERCADO_PAGO_SELLER_ID: sellerId,
-  } = process.env;
-  const site = URL.parse(origin ?? "");
-  if (
-    !supabaseUrl?.startsWith("https://") ||
-    !databaseKey?.startsWith("sb_secret_") ||
-    !site ||
-    site.protocol !== "https:" ||
-    site.href !== site.origin + "/" ||
-    !sellerId ||
-    !/^\d{1,20}$/.test(sellerId) ||
-    !storeId ||
-    !uuid.safeParse(storeId).success ||
-    !token ||
-    !signingSecret
-  )
-    return null;
-
-  return { supabaseUrl, databaseKey, storeId, origin: site.origin, token, signingSecret, sellerId };
-}
-
-type Config = NonNullable<ReturnType<typeof paymentConfig>>;
+type Config = NonNullable<ReturnType<typeof checkCheckoutConfig>["config"]> & { returnUrl?: string };
 type Db = ReturnType<typeof createClient<Database>>;
 
 function response(value: unknown, status = 200) {
@@ -145,7 +152,36 @@ async function reconcile(db: Db, order: MercadoPagoOrder, config: Config, url: s
 }
 
 async function startCheckout(request: Request, db: Db, config: Config, buyerId: string) {
-  const input = checkoutInput.safeParse(await request.json().catch(() => null));
+  const body = await request.json().catch(() => null);
+  if (body && typeof body === "object" && "items" in body) {
+    const parsed = cartInput.safeParse(body);
+    if (!parsed.success || parsed.data.storeId !== config.storeId)
+      return response({ error: "Confira os produtos e as modalidades do carrinho." }, 400);
+    const { items, address, pickup, note } = parsed.data;
+    if (!address) {
+      const profile = await db.from("storepromo_buyer_profiles").select("user_id").eq("user_id", buyerId).maybeSingle();
+      if (profile.error) throw new Error("Checkout buyer profile " + profile.error.code);
+      if (!profile.data) return response({ code: "buyer_profile_required", error: "Complete seu cadastro." }, 409);
+    }
+    const { data: lines, error } = await db.rpc("storepromo_reserve_cart", {
+      p_buyer: buyerId, p_store: config.storeId, p_recipient: config.sellerId,
+      p_items: items, p_address: address ?? null, p_pickup: pickup ?? null, p_note: note || null,
+    });
+    if (error) {
+      if (["PGRST202", "42883"].includes(error.code))
+        return response({ error: "Compra conjunta indisponível. Selecione um produto por vez no carrinho." }, 503);
+      if (["22023", "23514", "P0002"].includes(error.code))
+        return response({ error: error.code === "23514" ? error.message : "Confira os produtos e quantidades." }, 409);
+      throw new Error("Cart reservation " + error.code);
+    }
+    const anchor = lines.find(line => line.payment_group === line.id);
+    if (!anchor || lines.length !== items.length || lines.some(line => line.payment_group !== anchor.id))
+      throw new Error("Incomplete cart reservation");
+    return openPayment(db, config, {
+      ...anchor, items: lines, total_cents: lines.reduce((sum, line) => sum + line.total_cents, 0),
+    });
+  }
+  const input = checkoutInput.safeParse(body);
   if (!input.success || input.data.storeId !== config.storeId) {
     return response({ error: "Escolha um produto da loja habilitada para pagamento." }, 400);
   }
@@ -180,7 +216,12 @@ async function startCheckout(request: Request, db: Db, config: Config, buyerId: 
     p_quantity: quantity,
     p_recipient: config.sellerId,
   };
-  const reservation = note
+  const pickup = fulfillment?.method === "pickup" ? fulfillment.pickup : undefined;
+  const reservation = pickup
+    ? db.rpc("storepromo_reserve_pickup", {
+        ...requestData, p_name: pickup.name, p_date: pickup.date, p_time: pickup.time, p_note: note || null,
+      })
+    : note
     ? db.rpc("storepromo_reserve_checkout_with_note", {
         ...requestData, p_method: delivery ? "delivery" : "pickup",
         p_address: delivery ? address ?? null : null, p_note: note,
@@ -192,6 +233,9 @@ async function startCheckout(request: Request, db: Db, config: Config, buyerId: 
       : db.rpc("storepromo_reserve_checkout", requestData);
   const { data: order, error } = await reservation.single();
   if (error) {
+    if (pickup && ["PGRST202", "42883"].includes(error.code)) {
+      return response({ error: "O agendamento de retirada ainda está indisponível nesta loja." }, 503);
+    }
     if (note && ["PGRST202", "42883"].includes(error.code)) {
       return response({ error: "O recado no pedido ainda está indisponível. Você pode conversar com a loja em Mensagens." }, 503);
     }
@@ -212,6 +256,10 @@ async function startCheckout(request: Request, db: Db, config: Config, buyerId: 
     throw new Error("Checkout reservation " + error.code);
   }
 
+  return openPayment(db, config, order);
+}
+
+async function openPayment(db: Db, config: Config, order: Order & { items?: Order[] }) {
   const savedLink = checkoutLink(order.checkout_url);
   if (savedLink) return response({ url: savedLink });
   if (Date.now() - Date.parse(order.created_at) >= 10 * 60_000) {
@@ -221,7 +269,7 @@ async function startCheckout(request: Request, db: Db, config: Config, buyerId: 
     );
   }
 
-  const result = await createMercadoPagoOrder(config.token, config.origin + "/conta", order);
+  const result = await createMercadoPagoOrder(config.token, config.returnUrl ?? config.origin + "/conta", order);
   const url = checkoutLink(result.checkout_url);
   if (
     !url ||
@@ -246,7 +294,9 @@ async function listOrders(db: Db, buyerId: string) {
     .eq("buyer_id", buyerId).order("created_at", { ascending: false }).limit(20)
     .overrideTypes<Order[], { merge: false }>();
   const trackingFields = orderFields + ",fulfillment_method,fulfillment_status,fulfillment_updated_at,delivery_address";
-  let result = await history(trackingFields + ",buyer_note");
+  let result = await history(trackingFields + ",buyer_note,pickup_details,payment_group,payment_total_cents");
+  if (result.error && ["42703", "PGRST204"].includes(result.error.code)) result = await history(trackingFields + ",buyer_note,pickup_details");
+  if (result.error && ["42703", "PGRST204"].includes(result.error.code)) result = await history(trackingFields + ",buyer_note");
   if (result.error && ["42703", "PGRST204"].includes(result.error.code)) result = await history(trackingFields);
   if (result.error && ["42703", "PGRST204"].includes(result.error.code)) result = await history(orderFields);
   if (result.error) throw new Error("Checkout history " + result.error.code);
@@ -266,8 +316,12 @@ async function listOrders(db: Db, buyerId: string) {
   });
 }
 
-export async function handleStorePromoCheckout(request: Request, path: string) {
-  const config = paymentConfig();
+export async function handleStorePromoCheckout(
+  request: Request,
+  path: string,
+  config: Config | null = checkCheckoutConfig(process.env).config,
+) {
+  if (path !== checkoutPath && path !== webhookPath) return response({}, 404);
   const method = request.method;
   if (
     path === checkoutPath &&

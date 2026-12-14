@@ -1,11 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { demo, storepromoClient } from "./storepromo";
-import type { OrderAddress } from "./storepromo-order";
+import type { PickupDetails, OrderAddress } from "./storepromo-order";
 
-const mobileApiOrigin = import.meta.env["VITE_STOREPROMO_API_ORIGIN"]?.trim().replace(/\/$/, "");
-export const checkoutConfigured = import.meta.env.MODE !== "mobile" || Boolean(mobileApiOrigin);
-export const checkoutEndpoint =
-  (import.meta.env.MODE === "mobile" ? (mobileApiOrigin ?? "") : "") + "/api/storepromo/checkout";
+const mobile = import.meta.env.MODE === "mobile";
+const supabaseUrl = import.meta.env["VITE_STOREPROMO_SUPABASE_URL"]?.trim().replace(/\/$/, "");
+export const checkoutConfigured = !mobile || Boolean(supabaseUrl && !demo);
+export const checkoutEndpoint = mobile && supabaseUrl
+  ? supabaseUrl + "/functions/v1/storepromo-checkout"
+  : "/api/storepromo/checkout";
 
 export async function checkoutAccessToken() {
   const { data, error } = await storepromoClient().auth.getSession();
@@ -15,10 +17,16 @@ export async function checkoutAccessToken() {
 
 export async function requestProductPayment(details: {
   storeId: string;
+  items: { product: string; variant: string | null; quantity: number; method: "pickup" | "delivery" }[];
+  address?: OrderAddress | undefined;
+  pickup?: PickupDetails | undefined;
+  note?: string;
+} | {
+  storeId: string;
   productId: string;
   variantId: string | null;
   quantity: number;
-  fulfillment?: { method: "delivery"; address: OrderAddress };
+  fulfillment: { method: "delivery"; address: OrderAddress } | { method: "pickup"; pickup: PickupDetails };
   note?: string;
 }) {
   const token = await checkoutAccessToken();

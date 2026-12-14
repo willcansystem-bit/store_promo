@@ -1,1 +1,5 @@
 project_id = "storepromo"
+
+# A função autentica compradores com getUser e o webhook com a assinatura do provedor.
+[functions.storepromo-checkout]
+verify_jwt = false

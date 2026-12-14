@@ -415,6 +415,9 @@ it("salva um cadastro fictício e reutiliza o endereço até registrar o pedido 
   const choice = screen.getByLabelText("Opção");
   const options = Array.from((choice as HTMLSelectElement).options);
   fireEvent.change(choice, { target: { value: options[1]?.value } });
+  fireEvent.change(screen.getByLabelText("Quem vai retirar"), { target: { value: "Marina" } });
+  fireEvent.change(screen.getByLabelText("Data de retirada"), { target: { value: "2099-04-20" } });
+  fireEvent.change(screen.getByLabelText("Horário de retirada"), { target: { value: "14:30" } });
   fireEvent.change(screen.getByLabelText("Pagamento fictício"), { target: { value: "Cartão" } });
   fireEvent.click(screen.getByRole("button", { name: "Confirmar compra de teste" }));
   expect(await screen.findByText("Pedido de teste registrado. Nenhuma cobrança foi realizada.")).toBeVisible();
@@ -424,4 +427,5 @@ it("salva um cadastro fictício e reutiliza o endereço até registrar o pedido 
   expect(order).toHaveTextContent("Café Especial 250 g · Em grãos");
   expect(order).toHaveTextContent(/R\$\s*32,90/);
   expect(order).toHaveTextContent("Cartão simulado · Sem cobrança");
+  expect(order).toHaveTextContent("Retirada em 20/04/2099 às 14:30 · Quem vai retirar: Marina");
 });

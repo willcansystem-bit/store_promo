@@ -11,17 +11,18 @@ import {
   demoPlatformCoupon,
   demoShippingCents,
   demoStoreCoupons,
-  pickupDetailsSchema,
   readDemoOrders,
   saveDemoOrders,
 } from "@/lib/storepromo-demo-orders";
 import { openStorePromoPayment } from "@/lib/storepromo-mobile";
 import {
   buyerAddressSchema,
+  type PickupDetails,
   type FulfillmentMethod,
   type OrderAddress,
 } from "@/lib/storepromo-order";
 import { brl, demo, productAvailability, type FulfillmentAvailability, type Product, type Store } from "@/lib/storepromo";
+import { PickupFields, validatePickup } from "./PickupFields";
 import { BuyerAddress, BuyerAddressInputs } from "./BuyerProfile";
 import { MarketToolPage } from "./MarketTools";
 
@@ -30,7 +31,7 @@ type Draft = {
   method: FulfillmentMethod;
   coupon: string;
   note: string;
-  pickup: { name: string; date: string; time: string };
+  pickup: PickupDetails;
 };
 type CartGroup = { store: Store; rows: CartCheckoutRow[]; products: number };
 
@@ -82,7 +83,6 @@ export function CartCheckout({
   const [usePoints, setUsePoints] = useState(false);
   const [alternateAddress, setAlternateAddress] = useState(false);
   const [payment, setPayment] = useState<"Pix" | "Cartão">("Pix");
-  const [paymentKey, setPaymentKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [needsProfile, setNeedsProfile] = useState(false);
@@ -110,10 +110,10 @@ export function CartCheckout({
     const available = productAvailability(store, product);
     return store.id === checkoutStore && (available.pickup || available.delivery);
   });
-  const selected = payable.find(({ line }) => cartLineKey(line) === paymentKey) ?? payable[0];
-  const deliveryRequired = demo
-    ? groups.some(({ hasDelivery }) => hasDelivery)
-    : selected !== undefined && methodFor(selected) === "delivery";
+  const selected = payable[0];
+  const canPay = payable.length > 0 && payable.length === rows.length && payable.length <= 20;
+  const subtotal = rows.reduce((sum, row) => sum + row.price * row.line.quantity, 0);
+  const deliveryRequired = (demo || canPay) && groups.some(({ hasDelivery }) => hasDelivery);
   const useNewAddress = deliveryRequired && (alternateAddress || !profile.data);
   const quoteInputs: Parameters<typeof demoCheckoutTotals>[0] = groups.map(({ store, products, hasDelivery }) => ({
     storeId: store.id,
@@ -138,12 +138,12 @@ export function CartCheckout({
         { products: 0, shipping: 0, couponDiscount: 0, pointsUsed: 0, pointsBalance: 0, total: 0 },
       )
     : {
-        products: selected ? selected.price * selected.line.quantity : 0,
+        products: subtotal,
         shipping: 0,
         couponDiscount: 0,
         pointsUsed: 0,
         pointsBalance: 0,
-        total: selected ? selected.price * selected.line.quantity : 0,
+        total: subtotal,
       };
 
   function change(store: Store, patch: Partial<Draft>) {
@@ -155,7 +155,7 @@ export function CartCheckout({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting.current || (!demo && !selected)) return;
+    if (submitting.current || (!demo && !canPay)) return;
     setMessage("");
     setNeedsProfile(false);
     let address: OrderAddress | undefined;
@@ -171,20 +171,14 @@ export function CartCheckout({
       address = parsed.data;
     }
     const pickups = new Map<string, Draft["pickup"]>();
-    if (demo) {
-      for (const { store, hasPickup } of groups) {
-        if (!hasPickup) continue;
-        const result = pickupDetailsSchema.safeParse(draftFor(store).pickup);
-        if (!result.success) {
-          setMessage("Informe quem vai retirar, a data e o horário de retirada em " + store.name + ".");
-          return;
-        }
-        if (new Date(result.data.date + "T" + result.data.time).getTime() <= Date.now()) {
-          setMessage("Escolha uma data e um horário futuros para a retirada em " + store.name + ".");
-          return;
-        }
-        pickups.set(store.id, result.data);
+    for (const { store, hasPickup } of groups) {
+      if (!hasPickup) continue;
+      const result = validatePickup(draftFor(store).pickup, store.name, demo);
+      if (!result.data) {
+        setMessage(result.error);
+        return;
       }
+      pickups.set(store.id, result.data);
     }
     submitting.current = true;
     setBusy(true);
@@ -224,15 +218,23 @@ export function CartCheckout({
       }
       if (!selected) return;
       const draft = draftFor(selected.store);
-      const result = await requestProductPayment({
+      const common = {
         storeId: selected.store.id,
+        ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
+      };
+      const pickup = pickups.get(selected.store.id);
+      const result = await requestProductPayment(payable.length > 1 ? {
+        ...common, address, pickup,
+        items: payable.map(row => ({
+          product: row.product.id, variant: row.line.variantId,
+          quantity: row.line.quantity, method: methodFor(row),
+        })),
+      } : {
+        ...common,
         productId: selected.product.id,
         variantId: selected.line.variantId,
         quantity: selected.line.quantity,
-        ...(methodFor(selected) === "delivery" && address
-          ? { fulfillment: { method: "delivery", address } }
-          : {}),
-        ...(draft.note.trim() ? { note: draft.note.trim() } : {}),
+        fulfillment: address ? { method: "delivery", address } : { method: "pickup", pickup: pickup! },
       });
       if (result.code === "buyer_profile_required" || result.code === "login_required")
         setNeedsProfile(true);
@@ -260,8 +262,10 @@ export function CartCheckout({
         <p className="sp-demo">Compra demonstrativa. Use dados fictícios.</p>
       ) : !payable.length ? (
         <p role="status">O pagamento online está indisponível para as lojas selecionadas.</p>
-      ) : payable.length !== rows.length || payable.length > 1 ? (
-        <p>Escolha um item da loja habilitada para este pagamento.</p>
+      ) : !canPay ? (
+        <p role="status">Volte ao carrinho e selecione até 20 itens apenas da loja habilitada para pagamento.</p>
+      ) : payable.length > 1 ? (
+        <p>Um único pagamento para os {payable.length} itens de {selected?.store.name}.</p>
       ) : null}
       <form className="sp-cart-checkout-form" onSubmit={(event) => void submit(event)}>
         <section className="sp-cart-checkout-panel" aria-label="Endereço">
@@ -303,10 +307,10 @@ export function CartCheckout({
         </section>
         {groups.map(({ store, rows: storeRows, hasPickup, hasDelivery }) => {
           const draft = draftFor(store);
-          const active = demo || selected?.store.id === store.id;
-          const choosePerItem = demo && storeRows.length > 1;
-          const currentRow = demo ? storeRows[0] : selected;
-          const showDelivery = demo ? hasDelivery : currentRow && methodFor(currentRow) === "delivery";
+          const active = demo || canPay;
+          const choosePerItem = storeRows.length > 1;
+          const currentRow = storeRows[0];
+          const showDelivery = hasDelivery;
           return (
             <section
               key={store.id}
@@ -317,15 +321,6 @@ export function CartCheckout({
               <ul className="sp-checkout-lines" aria-label={"Itens selecionados de " + store.name}>
                 {storeRows.map((row) => (
                   <li key={cartLineKey(row.line)}>
-                    {!demo && payable.length > 1 && payable.includes(row) && (
-                      <input
-                        type="radio"
-                        name="payable"
-                        checked={row === selected}
-                        aria-label={"Pagar " + lineName(row)}
-                        onChange={() => setPaymentKey(cartLineKey(row.line))}
-                      />
-                    )}
                     <span className="sp-cart-picture">
                       {row.product.image_url ? (
                         <img src={row.product.image_url} alt="" loading="lazy" />
@@ -385,38 +380,9 @@ export function CartCheckout({
                       onChange={(method) => change(store, { method })}
                     />
                   )}
-                  {demo && hasPickup && (
-                    <fieldset className="sp-checkout-payment">
-                      <legend>Retirada em {store.name}</legend>
-                      <p className="sp-cart-note">Os produtos marcados para retirada serão retirados juntos. O horário é sugerido.</p>
-                      <label>
-                        Quem vai retirar
-                        <input
-                          required
-                          maxLength={120}
-                          value={draft.pickup.name}
-                          onChange={(event) => change(store, { pickup: { ...draft.pickup, name: event.currentTarget.value } })}
-                        />
-                      </label>
-                      <label>
-                        Data de retirada
-                        <input
-                          type="date"
-                          required
-                          value={draft.pickup.date}
-                          onChange={(event) => change(store, { pickup: { ...draft.pickup, date: event.currentTarget.value } })}
-                        />
-                      </label>
-                      <label>
-                        Horário de retirada
-                        <input
-                          type="time"
-                          required
-                          value={draft.pickup.time}
-                          onChange={(event) => change(store, { pickup: { ...draft.pickup, time: event.currentTarget.value } })}
-                        />
-                      </label>
-                    </fieldset>
+                  {hasPickup && (
+                    <PickupFields store={store.name} value={draft.pickup} simulation={demo}
+                      disabled={busy} onChange={(pickup) => change(store, { pickup })} />
                   )}
                   {demo && showDelivery && draft.coupon === "FRETEDEMO" && (
                     <p className="sp-cart-note">Frete grátis com o cupom de teste.</p>
@@ -525,7 +491,7 @@ export function CartCheckout({
           <button
             type="submit"
             className="sp-button sp-purchase-action"
-            disabled={busy || (deliveryRequired && profile.isPending) || (!demo && !selected)}
+            disabled={busy || (deliveryRequired && profile.isPending) || (!demo && !canPay)}
           >
             {busy ? "Processando…" : demo ? "Fazer pedido de teste" : "Ir para o pagamento"}
           </button>

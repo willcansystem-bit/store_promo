@@ -89,6 +89,7 @@ export async function createMercadoPagoOrder(
     item_name: string;
     quantity: number;
     unit_price_cents: number;
+    items?: { item_name: string; quantity: number; unit_price_cents: number }[];
     total_cents: number;
   },
 ) {
@@ -103,13 +104,11 @@ export async function createMercadoPagoOrder(
       total_amount: amount(order.total_cents),
       external_reference: order.id,
       expiration_time: "P1D",
-      items: [
-        {
-          title: order.item_name,
-          quantity: order.quantity,
-          unit_price: amount(order.unit_price_cents),
-        },
-      ],
+      items: (order.items ?? [order]).map(item => ({
+        title: item.item_name,
+        quantity: item.quantity,
+        unit_price: amount(item.unit_price_cents),
+      })),
       config: {
         online: {
           success_url: returnUrl,

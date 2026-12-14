@@ -2089,6 +2089,97 @@ test("StorePromo protege cadastros, produtos e pastas das lojas", async (context
       assert.deepEqual((await reserve("delivery", address)).rows, [{ fulfillment_method: "delivery" }]);
     });
 
+    await context.test("valida e preserva a retirada na reserva do pedido", async () => {
+      await db.exec("reset role");
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/202612140001_storepromo_pickup.sql", import.meta.url), "utf8",
+      ));
+      const id = (await db.query(
+        "insert into public.storepromo_products (store_id,name,description,stock,price_cents,active) values ($1,'Retirada','Teste',4,1900,true) returning id",
+        [store.id],
+      )).rows[0].id;
+      const reserve = (name, date, time, note = null) => db.query(
+        "select id,pickup_details,buyer_note from public.storepromo_reserve_pickup($1,$2,$3,null,1,'1234',$4,$5,$6,$7)",
+        [other, store.id, id, name, date, time, note],
+      );
+      const read = (order) => db.query("select pickup_details from public.storepromo_checkout_orders where id=$1", [order]);
+      const date = "2099-04-20";
+      await identity(other);
+      await assert.rejects(reserve("Ana", date, "14:30"), { code: "42501" });
+      await identity("", "service_role");
+      await assert.rejects(reserve(" ", date, "14:30"), { code: "22023" });
+      await assert.rejects(reserve("Ana", date, "25:00"), { code: "22023" });
+      await assert.rejects(reserve("Ana", "2000-01-01", "14:30"), { code: "23514" });
+      const order = (await reserve(" Ana ", date, "14:30")).rows[0];
+      const pickup = { name: "Ana", date, time: "14:30" };
+      assert.deepEqual(order.pickup_details, pickup);
+      await assert.rejects(reserve("Ana", date, "15:30", "Outro"), { code: "23514" });
+      assert.deepEqual((await reserve("Ana", date, "14:30")).rows, [order]);
+      assert.deepEqual((await reserve("Ana", date, "14:30", "Teste")).rows, [{ ...order, buyer_note: "Teste" }]);
+      await identity(other);
+      assert.deepEqual((await read(order.id)).rows, [{ pickup_details: pickup }]);
+    });
+
+    await context.test("reserva e confirma o carrinho inteiro sem baixa parcial ou duplicada", async () => {
+      await db.exec("reset role");
+      await db.exec(await readFile(
+        new URL("../supabase/migrations/202612140002_storepromo_cart_payment.sql", import.meta.url), "utf8",
+      ));
+      const ids = (await db.query(
+        "insert into public.storepromo_products (store_id,name,description,stock,price_cents,active) select $1,'Carrinho '||n,'Teste',4,1900,true from generate_series(1,2) n returning id",
+        [store.id],
+      )).rows.map(row => row.id).sort();
+      const items = ids.map((product, i) => ({ product, variant: null, quantity: i+1, method: i ? "delivery" : "pickup" }));
+      const address = {
+        full_name: "Pessoa Teste", postal_code: "22010001", street: "Rua de Teste",
+        street_number: "12", neighborhood: "Centro", city: "Rio de Janeiro", state: "RJ",
+      };
+      const pickup = { name: "Ana", date: "2099-04-20", time: "14:30" };
+      const reserve = lines => db.query(
+        "select id,payment_group,total_cents,fulfillment_method,pickup_details,delivery_address,buyer_note from public.storepromo_reserve_cart($1,$2,'1234',$3,$4,$5,'Teste')",
+        [other,store.id,JSON.stringify(lines),address,pickup],
+      );
+      const stock = async () => {
+        await db.exec("reset role");
+        const result = await db.query("select stock from public.storepromo_products where id in ($1,$2) order by id", ids);
+        await identity("", "service_role");
+        return result.rows.map(row => row.stock);
+      };
+      const sync = (id, provider, total, state) => db.query(
+        "select public.storepromo_sync_checkout($1,$2,'1234',$3,$4,now(),null)", [id,provider,total,state],
+      );
+      await identity(other);
+      await assert.rejects(reserve(items), { code: "42501" });
+      await identity("", "service_role");
+      await assert.rejects(reserve([items[0],items[0]]), { code: "22023" });
+      await assert.rejects(reserve([items[0],{ ...items[1], quantity: 5 }]), { code: "23514" });
+      assert.equal((await db.query("select count(*) from public.storepromo_checkout_orders where product_id=$1",[ids[0]])).rows[0].count,0);
+      const lines = (await reserve(items)).rows;
+      assert.equal(lines.length,2);
+      const group = lines[0].id;
+      assert.equal(lines[1].payment_group,group);
+      assert.deepEqual(lines[0].pickup_details,pickup);
+      assert.deepEqual(lines[1].delivery_address,address);
+      assert.equal(lines[1].buyer_note,"Teste");
+      assert.deepEqual((await reserve([...items].reverse())).rows,lines);
+      await assert.rejects(reserve([{...items[0],quantity:2},items[1]]), { code: "23514" });
+      await assert.rejects(db.query("select * from public.storepromo_reserve_checkout($1,$2,$3,null,1,'1234')",[other,store.id,ids[0]]), { code:"23514" });
+      await assert.rejects(sync(group,"cart1",1900,"paid"), { code:"23514" });
+      await assert.rejects(sync(lines[1].id,"cart1",5700,"paid"), { code:"23514" });
+      await sync(group,"cart1",5700,"pending");
+      await sync(group,"cart1",5700,"paid");
+      await sync(group,"cart1",5700,"paid");
+      assert.deepEqual(await stock(),[3,2]);
+      const second = (await reserve(items)).rows[0].id;
+      await db.exec("reset role");
+      await db.query("update public.storepromo_products set active=false where id=$1",[ids[1]]);
+      await identity("", "service_role");
+      await sync(second,"cart2",5700,"paid");
+      assert.deepEqual(await stock(),[3,2]);
+      assert.deepEqual((await db.query("select status from public.storepromo_checkout_orders where payment_group=$1",[second])).rows,
+        [{status:"review"},{status:"review"}]);
+    });
+
   } finally {
     await db.close();
   }

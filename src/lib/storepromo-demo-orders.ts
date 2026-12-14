@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { buyerAddressSchema, type FulfillmentMethod } from "./storepromo-order";
+import { pickupDetailsSchema, buyerAddressSchema, type FulfillmentMethod } from "./storepromo-order";
 
 export const demoOrdersKey = ["storepromo", "demo-checkout-orders"] as const;
 export const demoShippingCents = 990;
@@ -7,12 +7,6 @@ export const demoStoreCoupons = ["LOJA10", "FRETEDEMO"] as const;
 export const demoPlatformCoupon = "DEMO5";
 
 const fulfillmentSchema = z.enum(["pickup", "delivery"]);
-
-export const pickupDetailsSchema = z.object({
-  name: z.string().trim().min(2).max(120),
-  date: z.iso.date(),
-  time: z.iso.time({ precision: -1 }),
-});
 
 const itemSchema = z.object({
   productId: z.string(),
