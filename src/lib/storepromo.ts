@@ -12,6 +12,19 @@ import type {
   PlatformSettings,
 } from "./storepromo-admin";
 
+export type ModeratedProduct = {
+  id: string;
+  store_id: string;
+  store_name: string;
+  name: string;
+  description: string;
+  price_cents: number;
+  image_path: string | null;
+  video_path: string | null;
+  revision: string;
+  reason: string | null;
+};
+
 export type StoreLocation = {
   city?: string | null;
   state?: string | null;
@@ -116,7 +129,7 @@ type MarketplaceDatabase = {
         Relationships: [];
       };
       storepromo_products: {
-        Row: ProductRow &
+        Row: ProductRow & { moderation_blocked: boolean } &
           Required<ProductOfferFields> & {
             variants: ProductVariant[];
             inventory_revision: number;
@@ -208,6 +221,14 @@ type MarketplaceDatabase = {
         Returns: undefined;
       };
       storepromo_is_admin: { Args: Record<PropertyKey, never>; Returns: boolean };
+      storepromo_admin_products: {
+        Args: { p_blocked: boolean; p_search: string };
+        Returns: ModeratedProduct[];
+      };
+      storepromo_moderate_product: {
+        Args: { p_id: string; p_revision: string; p_blocked: boolean; p_reason: string };
+        Returns: undefined;
+      };
       storepromo_admin_stores: { Args: Record<PropertyKey, never>; Returns: AdminStore[] };
       storepromo_review_store: {
         Args: {
@@ -274,6 +295,7 @@ type MerchantProduct = Pick<
   Product,
   "id" | "name" | "price_cents" | "stock" | "category" | "sale_price_cents" | "made_to_order" | "video_path" | "fulfillment_mode"
 > & DailyPromotionFields & {
+  moderation_blocked?: boolean;
   active: boolean;
   image_path: string | null;
   variants?: ProductVariant[];
@@ -334,6 +356,15 @@ async function readMerchantProductsWithStock(
   storeId: string,
 ): Promise<{ items: MerchantProduct[]; offersAvailable: boolean; madeToOrderAvailable?: boolean; videoAvailable?: boolean }> {
   const table = storepromoClient().from("storepromo_products");
+  const moderated = await table
+    .select(`${merchantProductFields},${offerFields},variants,inventory_revision,made_to_order,video_path,moderation_blocked`)
+    .eq("store_id", storeId)
+    .order("name");
+  if (!moderated.error) {
+    return { items: moderated.data, offersAvailable: true, madeToOrderAvailable: true, videoAvailable: true };
+  }
+  if (!isMissingColumn(moderated.error.code)) throw moderated.error;
+
   const withMedia = await table
     .select(`${merchantProductFields},${offerFields},variants,inventory_revision,made_to_order,video_path`)
     .eq("store_id", storeId)

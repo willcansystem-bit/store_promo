@@ -2180,6 +2180,57 @@ test("StorePromo protege cadastros, produtos e pastas das lojas", async (context
         [{status:"review"},{status:"review"}]);
     });
 
+    await context.test("Moderação bloqueia republicação, audita decisões e libera como rascunho", async () => {
+      await db.exec("reset role");
+      await db.exec(await readFile(new URL(
+        "../supabase/migrations/202612160001_storepromo_product_moderation.sql", import.meta.url,
+      ), "utf8"));
+      const id = (await db.query(
+        "insert into public.storepromo_products(store_id,name,description,price_cents,stock,active) values ($1,'Teste Moderado','Produto',500,2,true) returning id",
+        [store.id],
+      )).rows[0].id;
+      const list = async (blocked) => (await db.query(
+        "select * from public.storepromo_admin_products($1,'teste moderado')", [blocked],
+      )).rows;
+      const decide = (revision, blocked, reason = "Revisão manual") =>
+        db.query("select public.storepromo_moderate_product($1,$2,$3,$4)", [id, revision, blocked, reason]);
+      const publish = () => db.query("update public.storepromo_products set active=true where id=$1 returning id", [id]);
+      const visible = async () => (await db.query("select id from public.storepromo_products where id=$1", [id])).rows.length;
+      await identity("", "anon");
+      assert.equal(await visible(), 1);
+      await assert.rejects(list(false), { code: "42501" });
+      await identity(owner);
+      await assert.rejects(decide("0", true), { code: "42501" });
+      await identity(operator);
+      const [{ revision }] = await list(false);
+      await db.query("select public.storepromo_admin_set_role('staff@example.test','analyst',null)");
+      await identity(other);
+      await assert.rejects(list(false), { code: "42501" });
+      await assert.rejects(decide(revision, true), { code: "42501" });
+      await identity(operator);
+      await db.query("select public.storepromo_admin_set_role('staff@example.test','operations','analyst')");
+      await identity(other);
+      await assert.rejects(decide(revision, true, "  "), { code: "22023" });
+      await decide(revision, true);
+      const [blocked] = await list(true);
+      assert.equal(blocked.reason, "Revisão manual");
+      await assert.rejects(decide(revision, false), { code: "40001" });
+      await identity("", "anon");
+      assert.equal(await visible(), 0);
+      await identity(owner);
+      await assert.rejects(publish(), { code: "23514" });
+      await assert.rejects(db.query("update public.storepromo_products set moderation_blocked=false where id=$1", [id]), { code: "42501" });
+      await identity(operator);
+      await decide(blocked.revision, false);
+      await identity("", "anon");
+      assert.equal(await visible(), 0);
+      await identity(owner);
+      assert.equal((await publish()).rows.length, 1);
+      await db.exec("reset role");
+      assert.deepEqual((await db.query(
+        "select action, actor_id from public.storepromo_admin_audit where subject_id=$1 order by id", [id],
+      )).rows, [{ action: "product_block", actor_id: other }, { action: "product_release", actor_id: operator }]);
+    });
   } finally {
     await db.close();
   }

@@ -46,7 +46,8 @@ O app chama `/functions/v1/storepromo-checkout` no projeto configurado na compil
 2. A configuração `verify_jwt = false` é exclusiva dessa função. O próprio código exige sessão via `auth.getUser` nas compras e no histórico. A assinatura do webhook é validada antes de consultar a order no Mercado Pago.
 3. Em Edge Functions → Secrets, configure `STOREPROMO_CHECKOUT_STORE_ID`, `STOREPROMO_MERCADO_PAGO_SELLER_ID`, `STOREPROMO_MERCADO_PAGO_ACCESS_TOKEN` e `STOREPROMO_MERCADO_PAGO_WEBHOOK_SECRET`. Use credenciais de teste na homologação. A função usa `SUPABASE_URL` e a chave default de `SUPABASE_SECRET_KEYS` do ambiente. Se necessário, configure `STOREPROMO_CHECKOUT_SUPABASE_KEY` apenas nos segredos da função. Sem configuração completa a consulta pública retorna `{"storeId":null}`.
 4. Configure o evento de order no Mercado Pago com a URL `https://ktpdyrzndjirifynfsep.supabase.co/functions/v1/storepromo-checkout/webhook`. O retorno HTTPS em `/functions/v1/storepromo-checkout/retorno` redireciona para `com.storepromo.app://auth/conta?pagamento=retorno`. O app abre Meus pedidos e consulta o estado do pagamento. O redirecionamento não confirma a compra.
-5. Gere e instale uma nova versão conectada. Teste a volta ao app aberto e fechado, notificações repetidas, recusa de assinatura inválida e atualização do estoque com contas de teste.
+5. Execute `npm.cmd run checkout:edge:check` após publicar e novamente após configurar os segredos. A verificação usa apenas GET e OPTIONS, sem criar pedidos. Com pagamentos desativados, espera a resposta de indisponibilidade do webhook (503). Com a loja piloto identificada pelo `STOREPROMO_CHECKOUT_STORE_ID` local, espera a recusa do GET (405). O teste confere o redirecionamento sem abrir o app.
+6. Gere e instale uma nova versão conectada. Teste a volta ao app aberto e fechado, notificações repetidas, recusa de assinatura inválida e atualização do estoque com contas de teste.
 
 ## Google Play
 

@@ -86,6 +86,7 @@ describe("Painel administrativo do StorePromo", () => {
         expect(screen.queryByRole("button", { name: "Configurações" })).toBeNull();
         expect(screen.getByRole("button", { name: "Abrir fila de aprovação" })).toBeVisible();
       } else {
+        expect(screen.queryByRole("button", { name: "Produtos" })).toBeNull();
         expect(screen.queryByRole("button", { name: "Equipe" })).toBeNull();
         expect(screen.queryByRole("button", { name: "Configurações" })).toBeNull();
         expect(screen.queryByRole("button", { name: "Abrir fila de aprovação" })).toBeNull();
@@ -264,6 +265,60 @@ describe("Painel administrativo do StorePromo", () => {
     expect(screen.getByText("Café da Esquina")).toBeVisible();
     expect(screen.getByText(/650 pontos · R\$\s*6,50 em desconto/)).toBeVisible();
     expect(screen.getByText(/300 pontos.*Resgate indisponível/)).toBeVisible();
+  });
+
+  it("permite bloquear um anúncio com justificativa e consultar os bloqueados", async () => {
+    const item = { id: "p1", revision: "10", name: "Café", store_name: "Loja Azul", price_cents: 800 };
+    let blocked = false;
+    mocked.rpc.mockImplementation((name: string, args) => {
+      if (name === "storepromo_admin_role") return Promise.resolve({ data: "operations", error: null });
+      if (name === "storepromo_moderate_product") {
+        blocked = args.p_blocked;
+        return Promise.resolve({ error: null });
+      }
+      const query = {
+        eq: () => query,
+        order: () => query,
+        range: async () => ({
+          data: name === "storepromo_admin_products" && args.p_blocked === blocked
+            ? [{ ...item, reason: blocked ? "Imagem incorreta" : null }] : [],
+          error: null,
+        }),
+      };
+      return query;
+    });
+    mount(<AdminPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Produtos" }));
+    expect(await screen.findByText("Loja Azul")).toBeVisible();
+    fireEvent.click(screen.getByText("Bloquear produto"));
+    fireEvent.change(screen.getByLabelText("Motivo interno"), { target: { value: "Imagem incorreta" } });
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar bloqueio" }));
+    await screen.findByText("Nenhum produto encontrado.");
+    expect(mocked.rpc).toHaveBeenCalledWith("storepromo_moderate_product", {
+      p_id: "p1", p_revision: "10", p_blocked: true, p_reason: "Imagem incorreta",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Bloqueados" }));
+    expect(await screen.findByText(/Motivo do bloqueio.*Imagem incorreta/)).toBeVisible();
+  });
+  it("simula comissão após o cupom sem salvar a configuração", async () => {
+    mocked.rpc.mockImplementation(() => single({
+      commission_bps: null, default_commission_bps: 900, revision: 1, internal_note: "",
+    }));
+    mount(<AdminStoreSettingsForm storeId="loja-1" />);
+    fireEvent.click(await screen.findByText("Simular comissão"));
+    expect(screen.getByText("Comissão da plataforma R$ 9,00")).toBeVisible();
+    const change = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    change("Comissão da plataforma (%)", "7,5");
+    change("Subtotal dos produtos (R$)", "12,20");
+    change("Cupom da loja (R$)", "2");
+    expect(screen.getByText("Comissão da plataforma R$ 0,77")).toBeVisible();
+    expect(screen.getByText("Parcela da loja R$ 9,43")).toBeVisible();
+    change("Cupom da loja (R$)", "12,20");
+    expect(screen.getByText("Parcela da loja R$ 0,00")).toBeVisible();
+    change("Cupom da loja (R$)", "13");
+    expect(screen.getByText(/Informe um desconto/)).toBeVisible();
+    expect(mocked.rpc).not.toHaveBeenCalledWith("storepromo_admin_update_store", expect.anything());
   });
 
   it.each([

@@ -13,6 +13,7 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "checkout:edge": "node scripts/prepare-checkout-edge.mjs",
+    "checkout:edge:check": "node --env-file-if-exists=.env.local scripts/check-checkout-edge.mjs",
     "checkout:check": "node --env-file-if-exists=.env.local scripts/check-checkout.mjs",
     "test:database": "node --test scripts/database.test.mjs",
     "test:watch": "vitest",

@@ -8,6 +8,7 @@ import { AdminOverview } from "./AdminOverview";
 import { AdminLoyalty } from "./AdminLoyalty";
 import { AdminStoreSettingsForm } from "./AdminSettings";
 import { DemoAdmin } from "./DemoProfiles";
+import { AdminProducts } from "./AdminProducts";
 import { AdminTeam } from "./AdminTeam";
 import { GoogleAccess, SignOutButton, useMarketSession } from "./AccountAccess";
 import { MarketFrame } from "./MarketFrame";
@@ -95,13 +96,14 @@ function AdminGate({ userId }: { userId: string }) {
 const sections = {
   overview: "Visão geral",
   stores: "Lojas",
+  products: "Produtos",
   team: "Equipe",
 };
 
 type Section = keyof typeof sections;
 const roleSections: Record<AdminRole, readonly Section[]> = {
-  owner: ["overview", "stores", "team"],
-  operations: ["stores"],
+  owner: ["overview", "stores", "products", "team"],
+  operations: ["stores", "products"],
   analyst: ["overview"],
 };
 
@@ -129,6 +131,7 @@ function AdminDashboard({ role, userId }: { role: AdminRole; userId: string }) {
         <AdminOverview onReview={role === "owner" ? () => setSection("stores") : undefined} />
       )}
       {section === "stores" && <ReviewQueue userId={userId} canConfigure={role === "owner"} />}
+      {section === "products" && <AdminProducts userId={userId} />}
       {section === "team" && <AdminTeam userId={userId} />}
     </>
   );

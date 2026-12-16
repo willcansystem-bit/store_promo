@@ -2,7 +2,8 @@ import { useState } from "react";
 import type { FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AdminStoreSettings } from "@/lib/storepromo-admin";
-import { storepromoClient } from "@/lib/storepromo";
+import { parsePrice } from "@/lib/storepromo-offers";
+import { brl, storepromoClient } from "@/lib/storepromo";
 
 const percentInput = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 });
 
@@ -67,15 +68,20 @@ export function StoreRuleForm({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [rate, setRate] = useState(() =>
+    percentInput.format((current.commission_bps ?? current.default_commission_bps) / 100),
+  );
+  const raw = rate.trim().replace(",", ".");
+  const bps = Math.round(Number(raw) * 100);
+  const commissionBps = /^[0-9]{1,3}(?:\.[0-9]{1,2})?$/.test(raw) && bps <= 10000 ? bps : null;
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     setError("");
     onEdit();
     const fields = new FormData(event.currentTarget);
-    const raw = String(fields.get("commission") ?? "").trim().replace(",", ".");
-    const commissionBps = Math.round(Number(raw) * 100);
-    if (!/^[0-9]{1,3}(?:\.[0-9]{1,2})?$/.test(raw) || commissionBps > 10000) {
+    if (commissionBps === null) {
       setError("Informe uma comissão entre 0% e 100%, com até duas casas decimais.");
       return;
     }
@@ -91,37 +97,93 @@ export function StoreRuleForm({
   }
 
   return (
-    <form className="sp-form" onSubmit={submit}>
-      <label>
-        Comissão da plataforma (%)
-        <input
-          name="commission"
-          inputMode="decimal"
-          defaultValue={percentInput.format(
-            (current.commission_bps ?? current.default_commission_bps) / 100,
+    <div className="sp-form">
+      <form className="sp-form" onSubmit={submit}>
+        <label>
+          Comissão da plataforma (%)
+          <input
+            name="commission"
+            inputMode="decimal"
+            value={rate}
+            disabled={busy}
+            required
+            onChange={(event) => {
+              setRate(event.target.value);
+              setError("");
+              onEdit();
+            }}
+          />
+        </label>
+        <label>
+          Nota interna
+          <textarea
+            name="note"
+            defaultValue={current.internal_note}
+            onChange={onEdit}
+            maxLength={500}
+            rows={3}
+          />
+        </label>
+        <button className="sp-button" disabled={busy}>
+          Salvar configuração da loja
+        </button>
+        {error && <p role="alert">{error}</p>}
+      </form>
+      <CommissionPreview bps={commissionBps} />
+    </div>
+  );
+}
+
+function CommissionPreview({ bps }: { bps: number | null }) {
+  const [subtotal, setSubtotal] = useState("100,00");
+  const [coupon, setCoupon] = useState("");
+  const products = parsePrice(subtotal);
+  const discount = /^(?:0{1,7}(?:[.,]0{1,2})?)?$/.test(coupon.trim()) ? 0 : parsePrice(coupon);
+  const base =
+    products !== null && discount !== null && discount <= products ? products - discount : null;
+  const fee = base !== null && bps !== null ? Math.round((base * bps) / 10000) : null;
+
+  return (
+    <details className="rounded-xl border border-border p-3">
+      <summary className="cursor-pointer font-semibold">Simular comissão</summary>
+      <div className="sp-form mt-3">
+        <p>
+          Usa o percentual acima, mesmo antes de salvar. Frete e taxas de pagamento ficam fora da
+          simulação.
+        </p>
+        <label>
+          Subtotal dos produtos (R$)
+          <input
+            inputMode="decimal"
+            value={subtotal}
+            onChange={(event) => setSubtotal(event.target.value)}
+          />
+        </label>
+        <label>
+          Cupom da loja (R$)
+          <input
+            inputMode="decimal"
+            value={coupon}
+            placeholder="0,00"
+            onChange={(event) => setCoupon(event.target.value)}
+          />
+        </label>
+        <div aria-live="polite">
+          {bps === null ? (
+            <p>Confira o percentual de comissão acima.</p>
+          ) : products === null ? (
+            <p>Informe um subtotal positivo, por exemplo 100,00.</p>
+          ) : base === null || fee === null ? (
+            <p>Informe um desconto entre zero e o subtotal dos produtos.</p>
+          ) : (
+            <>
+              <p>Base de cálculo {brl.format(base / 100)}</p>
+              <p>Comissão da plataforma {brl.format(fee / 100)}</p>
+              <p className="font-semibold">Parcela da loja {brl.format((base - fee) / 100)}</p>
+            </>
           )}
-          disabled={busy}
-          required
-          onChange={() => {
-            setError("");
-            onEdit();
-          }}
-        />
-      </label>
-      <label>
-        Nota interna
-        <textarea
-          name="note"
-          defaultValue={current.internal_note}
-          onChange={onEdit}
-          maxLength={500}
-          rows={3}
-        />
-      </label>
-      <button className="sp-button" disabled={busy}>
-        Salvar configuração da loja
-      </button>
-      {error && <p role="alert">{error}</p>}
-    </form>
+        </div>
+      </div>
+    </details>
   );
 }

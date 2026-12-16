@@ -522,7 +522,7 @@ export function ProductManager({
                 <span>
                   {brl.format(product.price_cents / 100)} ·{" "}
                   {product.made_to_order ? "Feito sob pedido" : product.stock + " em estoque"} ·{" "}
-                  {product.active ? activeProductStatus[storeStatus] : "Rascunho"}
+                  {product.moderation_blocked ? "Bloqueado pela moderação" : product.active ? activeProductStatus[storeStatus] : "Rascunho"}
                 </span>
                 {product.sale_price_cents != null && (
                   <p>{hasPromotionExpired(product)
@@ -586,7 +586,7 @@ export function ProductManager({
               <button
                 type="button"
                 className="sp-outline"
-                disabled={busy}
+                disabled={busy || product.moderation_blocked}
                 onClick={() => void toggle(product.id, !product.active)}
               >
                 {product.active ? "Despublicar" : "Publicar"}
